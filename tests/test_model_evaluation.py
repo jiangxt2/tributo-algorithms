@@ -73,6 +73,22 @@ def test_multiclass_and_regression_match_reference() -> None:
     assert result["r2"] == pytest.approx(r2_score([1, 2, 4], [1.5, 1.5, 3]))
 
 
+@pytest.mark.parametrize("integer_type", [int, np.int64])
+def test_multiclass_preserves_large_integer_labels(
+    integer_type: Callable[[int], Any],
+) -> None:
+    base = 2**53
+    evaluator = MulticlassClassificationEvaluator([base, base + 1])
+    evaluator.update([integer_type(base + 1)], [[0.0, 1.0]])
+    report = evaluator.report()
+    assert report["confusion_matrix"] == [[0, 0], [0, 1]]
+    assert report["accuracy"] == 1.0
+
+    unknown = MulticlassClassificationEvaluator([base, base + 2])
+    with pytest.raises(ValueError, match="outside the declared classes"):
+        unknown.update([integer_type(base + 1)], [[1.0, 0.0]])
+
+
 @pytest.mark.parametrize(
     "factory",
     [

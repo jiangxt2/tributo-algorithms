@@ -139,7 +139,10 @@ class MulticlassClassificationEvaluator:
         self, labels: Iterable[Any], probabilities: Iterable[Sequence[Any]]
     ) -> None:
         for label, raw_scores in pairs(labels, probabilities):
-            label = finite(label, "label")
+            if isinstance(label, Integral) and not isinstance(label, bool):
+                label = int(label)
+            else:
+                label = finite(label, "label")
             if label not in self.index:
                 raise ValueError("label is outside the declared classes")
             scores = [finite(value, "probability") for value in raw_scores]

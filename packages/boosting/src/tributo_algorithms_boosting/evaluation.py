@@ -63,7 +63,7 @@ def evaluate_xgboost(
         values = np.asarray(features)
         if values.ndim != 2 or values.shape[1] != len(names):
             raise ValueError("batch feature shape must match the checkpoint")
-        matrix = xgboost.DMatrix(values, feature_names=list(names))
+        matrix = xgboost.DMatrix(values, feature_names=booster.feature_names)
         evaluator.update(labels, booster.predict(matrix))
     report = evaluator.report()
     report["objective"] = objective

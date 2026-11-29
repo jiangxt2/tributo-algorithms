@@ -187,6 +187,64 @@ def test_xgboost_evaluator_task_adapters(objective: str) -> None:
         )
 
 
+@pytest.mark.parametrize("named_booster", [False, True])
+def test_xgboost_evaluation_preserves_booster_feature_names(
+    evaluation_export: tuple[Any, Any, Path, Any], named_booster: bool
+) -> None:
+    from sklearn.metrics import log_loss
+
+    booster, _, _, features = evaluation_export
+    feature_name = "feature" if named_booster else "amount[usd]"
+    booster_names = [feature_name] if named_booster else None
+    booster.feature_names = booster_names
+    labels = [0, 0, 1, 1]
+    batch = pd.DataFrame(features, columns=[feature_name])
+    evaluation = evaluate_xgboost(
+        booster,
+        feature_names=(feature_name,),
+        batches=[(batch, labels)],
+        importance_type="gain",
+    )
+    native_name = feature_name if named_booster else "f0"
+    expected_importance = booster.get_score(importance_type="gain")[native_name]
+    assert evaluation.report["feature_importance"]["values"][
+        feature_name
+    ] == pytest.approx(expected_importance)
+    expected = booster.predict(xgboost.DMatrix(features, feature_names=booster_names))
+    assert evaluation.report["log_loss"] == pytest.approx(
+        log_loss(labels, expected), rel=1e-6
+    )
+    assert booster.feature_names == booster_names
+    with pytest.raises(ValueError, match="batch feature order"):
+        evaluate_xgboost(
+            booster,
+            feature_names=(feature_name,),
+            batches=[(batch.rename(columns={feature_name: "other"}), labels)],
+        )
+
+
+def test_checkpoint_evaluation_with_special_feature_name(
+    evaluation_export: tuple[Any, Any, Path, Any],
+) -> None:
+    _, checkpoint, bundle, _ = evaluation_export
+    feature_name = "amount[usd]"
+    with checkpoint.as_directory() as directory:
+        (Path(directory) / "feature_names.json").write_text(json.dumps([feature_name]))
+    plan = _evaluation_plan(
+        bundle,
+        {"callback": f"{__name__}:_structured_evaluation"},
+    )
+    plan.primary_input_binding.feature_names = (feature_name,)
+    result = export_result(
+        result=SimpleNamespace(metrics={}),
+        checkpoint=checkpoint,
+        plan=cast(ResolvedAlgorithmPlan, plan),
+        run_id="feature-name-evaluation",
+    )
+    assert result.outputs["checkpoint_evaluation"]["sample_count"] == 2
+    assert result.outputs["bundle_uri"]
+
+
 def _invalid_evaluation(booster: Any, **kwargs: Any) -> object:
     return kwargs["options"]["result"]
 
