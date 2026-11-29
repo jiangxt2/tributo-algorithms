@@ -41,8 +41,8 @@ for entry_point in importlib.metadata.entry_points(group="tributo.algorithms"):
         continue
     descriptor = entry_point.load()
     package_version = distribution.version
-    if package_version != "0.3.0.dev0" or descriptor.package_version != package_version:
-        raise AssertionError("descriptor disagrees with the installed development Wheel")
+    if descriptor.package_version != package_version:
+        raise AssertionError("descriptor disagrees with the installed Wheel")
     package_dependencies = tuple(
         requirement
         for value in descriptor.registration.environment.dependencies

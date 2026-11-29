@@ -48,6 +48,15 @@ def release_root(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.fixture
+def development_root(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "tributo-algorithms"\nversion = "0.3.0.dev0"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
 def test_release_tag_resolves_the_single_distribution(release_root: Path) -> None:
     resolver = _resolver_module()
 
@@ -79,10 +88,10 @@ def test_release_tag_rejects_unsafe_or_inconsistent_values(
         resolver.resolve_release_package(release_root, tag)
 
 
-def test_release_tag_rejects_development_version() -> None:
+def test_release_tag_rejects_development_version(development_root: Path) -> None:
     resolver = _resolver_module()
     with pytest.raises(ValueError, match="does not match project version"):
-        resolver.resolve_release_package(_ROOT, "tributo-algorithms-v0.3.0")
+        resolver.resolve_release_package(development_root, "tributo-algorithms-v0.3.0")
 
 
 def test_release_resolver_writes_github_step_outputs(
