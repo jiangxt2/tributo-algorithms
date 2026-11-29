@@ -20,7 +20,7 @@ from tributo.algorithms.api import (
 from tributo.training.algorithm_spec import AlgorithmSpec, Capability, ProblemType
 
 _PACKAGE = "tributo-algorithms"
-_VERSION = "0.2.0"
+_VERSION = "0.3.0.dev0"
 _COMPATIBILITY = ">=1.1"
 _DEPENDENCIES = (
     "numpy>=2,<3",
@@ -91,11 +91,7 @@ def _spec(
             Capability.TUNABLE,
         ),
         learning_paradigm="supervised",
-        model_family=(
-            "tree_ensemble"
-            if name in {"random_forest", "extra_trees"}
-            else "linear_model"
-        ),
+        model_family=("tree_ensemble" if name in {"random_forest"} else "linear_model"),
         data_modalities=("tabular",),
         lifecycle_kind="batch_fit",
         allowed_execution_modes=tuple(mode.value for mode in modes),
@@ -194,86 +190,6 @@ RANDOM_FOREST_NATIVE_DESCRIPTOR = AlgorithmBuilder.from_parallel_ensemble(
     is_default=True,
 )
 
-EXTRA_TREES_JOBLIB_DESCRIPTOR = AlgorithmBuilder.from_joblib_estimator_recipe(
-    spec=_spec(
-        "extra_trees",
-        (ExecutionMode.JOBLIB_ESTIMATOR, ExecutionMode.PARALLEL_ENSEMBLE),
-        "tributo.official.extra_trees.config.v1",
-        "tributo.official.extra_trees.onnx.v1",
-    ),
-    implementation_id="tributo.official.extra_trees.joblib",
-    implementation_version="1.0.0",
-    recipe="tributo_algorithms_classical.random_forest:ExtraTreesJoblibRecipe",
-    environment=_ENVIRONMENT,
-    allowed_config_keys=(
-        "class_weight",
-        "max_depth",
-        "max_features",
-        "n_estimators",
-        "output",
-        "seed",
-        "task",
-        "task_count",
-    ),
-    supported_worker_range=WorkerRange(2, 256),
-    supported_execution_profiles=_PROFILES,
-    resources_per_worker=_RESOURCES,
-    package_name=_PACKAGE,
-    package_version=_VERSION,
-    tributo_version_spec=_COMPATIBILITY,
-    policy=JoblibEstimatorPolicy(max_materialized_rows=1_000_000),
-    exporter=_EXPORTER,
-    flavor_id="onnx-runtime-v1",
-    contract_bindings=_contracts(
-        "tributo.official.extra_trees.config.v1",
-        "tributo.official.extra_trees.onnx.v1",
-    ),
-    descriptor_api_version=2,
-    is_default=False,
-)
-
-EXTRA_TREES_NATIVE_DESCRIPTOR = AlgorithmBuilder.from_parallel_ensemble(
-    spec=_spec(
-        "extra_trees",
-        (ExecutionMode.JOBLIB_ESTIMATOR, ExecutionMode.PARALLEL_ENSEMBLE),
-        "tributo.official.extra_trees.config.v1",
-        "tributo.official.extra_trees.onnx.v1",
-    ),
-    implementation_id="tributo.official.extra_trees.native_ensemble",
-    implementation_version="1.0.0",
-    algorithm="tributo_algorithms_classical.random_forest:ExtraTreesEnsemble",
-    environment=_ENVIRONMENT,
-    allowed_config_keys=(
-        "class_weight",
-        "max_depth",
-        "max_features",
-        "n_estimators",
-        "output",
-        "runtime",
-        "seed",
-        "task",
-        "unit_count",
-    ),
-    supported_worker_range=WorkerRange(2, 256),
-    supported_execution_profiles=_PROFILES,
-    resources_per_worker=_RESOURCES,
-    package_name=_PACKAGE,
-    package_version=_VERSION,
-    tributo_version_spec=_COMPATIBILITY,
-    policy=ParallelEnsemblePolicy(
-        max_units=4096,
-        max_retries=1,
-        exactness=DistributedExactness.CONDITIONAL,
-    ),
-    exporter=_EXPORTER,
-    flavor_id="onnx-runtime-v1",
-    contract_bindings=_contracts(
-        "tributo.official.extra_trees.config.v1",
-        "tributo.official.extra_trees.onnx.v1",
-    ),
-    descriptor_api_version=2,
-    is_default=True,
-)
 
 LOGISTIC_REGRESSION_DESCRIPTOR = AlgorithmBuilder.from_iterative_optimization(
     spec=_spec(
@@ -361,8 +277,6 @@ LINEAR_REGRESSION_DESCRIPTOR = AlgorithmBuilder.from_iterative_optimization(
 )
 
 __all__ = [
-    "EXTRA_TREES_JOBLIB_DESCRIPTOR",
-    "EXTRA_TREES_NATIVE_DESCRIPTOR",
     "LINEAR_REGRESSION_DESCRIPTOR",
     "LOGISTIC_REGRESSION_DESCRIPTOR",
     "RANDOM_FOREST_JOBLIB_DESCRIPTOR",

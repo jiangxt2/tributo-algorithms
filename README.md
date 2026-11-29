@@ -12,21 +12,10 @@ contracts, and algorithm-specific delivery plugins.
 
 | Extra | Algorithms and roles |
 | --- | --- |
-| `classical` | Random Forest, Extra Trees, Logistic/Linear Regression, MultinomialNB, PCA, KMeans, synchronous SGD, Isolation Forest |
+| `classical` | Random Forest, Logistic/Linear Regression, and KMeans |
 | `boosting` | Ray Train XGBoost and LightGBM, ONNX/UBJ export, native flavor |
 | `tabular-torch` | DNN, nnPU/uPU, PU prior and metric utilities |
-| `timeseries` | Temporal convolution, LSTM, and GRU classification |
-| `catboost` | Conditional distributed CatBoost ensemble |
-| `representation` | Distributed tabular autoencoder |
-| `transformers-nlp` | Pre-tokenized Transformer classification |
-| `graph-pyg` | GraphSAGE and relational R-GCN |
-| `recsys-torch` | Two-Tower and Jagged EmbeddingBag with All-to-All routing |
-| `multistage-torch` | Distillation and pretrain-to-finetune |
-| `causal-core` | Difference-in-means, DML, and IV |
-| `causal-discovery` | Distributed PC stability discovery |
-| `causal-dr` | Doubly robust/AIPW estimation |
 | `causal-xlearner` | Five-stage X-Learner and batch CATE flavor |
-| `causal-dowhy` | DoWhy estimation/refutation and GCM root-cause analysis |
 
 Install only the domain dependencies you need:
 
@@ -39,10 +28,6 @@ Use `tributo-algorithms[all]` to install every domain extra. The base
 distribution registers all descriptors, so discovery remains available
 without importing the optional algorithm frameworks. Selecting an algorithm
 requires installing its corresponding extra.
-
-The `graph-pyg` extra currently supports Torch `>=2.5,<2.14`; `all` follows
-the same range. PyG's module import uses TorchScript APIs deprecated in Torch
-2.14. Other Torch extras retain their own dependency ranges.
 
 ## Core compatibility
 
@@ -57,18 +42,14 @@ projects for reproducible deployments.
 
 ## macOS arm64 with Python 3.12
 
-DoWhy 0.14 requires SciPy `<=1.15.3` on Python 3.12. The SciPy 1.15.3 macOS 14
-Wheel fails dynamic loader validation on affected macOS versions. The official
-macOS 12 Wheel of the same version works on these systems. The project's uv
-source configuration selects this Wheel for macOS arm64 with Python 3.12 and
-records its hash in `uv.lock`.
-
-For pip installations of `causal-dowhy` or `all` on this platform, install that
-official SciPy Wheel before the algorithm extra:
+The locked uv environment selects the official SciPy 1.15.3 macOS 12 Wheel;
+the macOS 14 Wheel has a recorded dynamic-loader issue on some systems. For a
+pip environment affected by that issue, install the compatible Wheel before
+installing the desired `classical` or `all` extra:
 
 ```bash
 python -m pip install "https://files.pythonhosted.org/packages/7b/7e/f30be3d03de07f25dc0ec926d1681fed5c732d759ac8f51079708c79e680/scipy-1.15.3-cp312-cp312-macosx_12_0_arm64.whl#sha256=185cd3d6d05ca4b44a8f1595af87f9c372bb6acf9c808e99aa3e9aa03bd98cf6"
-python -m pip install "tributo-algorithms[causal-dowhy]"
+python -m pip install "tributo-algorithms[classical]"
 ```
 
 ## Development
