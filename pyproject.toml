@@ -120,6 +120,7 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = [
   "packages/boosting/src/tributo_algorithms_boosting",
+  "packages/evaluation/src/tributo_algorithms_evaluation",
   "packages/causal-xlearner/src/tributo_algorithms_causal_xlearner",
   "packages/classical/src/tributo_algorithms_classical",
   "packages/tabular-torch/src/tributo_algorithms_tabular_torch",

@@ -633,8 +633,10 @@ def _evaluation_options(value: object) -> object:
 
 def _evaluate_checkpoint(
     config: Mapping[str, Any], model_bytes: bytes, feature_names: tuple[str, ...]
-) -> dict[str, float]:
+) -> tuple[dict[str, float], Mapping[str, Any] | None]:
     import xgboost
+
+    from tributo_algorithms_boosting.evaluation import CheckpointEvaluation
 
     reference = QualifiedReference.parse(config["callback"])
     try:
@@ -652,6 +654,14 @@ def _evaluate_checkpoint(
     except Exception:
         raise AlgorithmExecutionError("XGBoost checkpoint evaluation failed") from None
 
+    report = None
+    if isinstance(result, CheckpointEvaluation):
+        report = result.report
+        if not isinstance(report, Mapping):
+            raise AlgorithmExecutionError(
+                "XGBoost checkpoint evaluation report is invalid"
+            )
+        result = result.metrics
     if not isinstance(result, Mapping):
         raise AlgorithmExecutionError(
             "XGBoost checkpoint evaluation metrics are invalid"
@@ -673,7 +683,7 @@ def _evaluate_checkpoint(
                 "XGBoost checkpoint evaluation metrics are invalid"
             )
         metrics[name] = score
-    return metrics
+    return metrics, report
 
 
 def export_result(
@@ -875,10 +885,30 @@ def export_result(
         model_bytes = bytes(booster.save_raw(raw_format="ubj"))
         source_fingerprint = hashlib.sha256(model_bytes).hexdigest()
         metrics["model_state_digest"] = source_fingerprint
+        evaluation_report: Mapping[str, Any] | None = None
         if evaluation is not None:
-            metrics["checkpoint_evaluation"] = _evaluate_checkpoint(
+            evaluation_metrics, evaluation_report = _evaluate_checkpoint(
                 evaluation, model_bytes, feature_names
             )
+            metrics["checkpoint_evaluation"] = evaluation_metrics
+            if evaluation_report is not None:
+                try:
+                    # Validate the same portable JSON contract before publication.
+                    validated = AlgorithmExecutionResult(
+                        status="succeeded",
+                        metrics=metrics,
+                        outputs={"checkpoint_evaluation": evaluation_report},
+                    )
+                    encoded = json.dumps(
+                        validated.outputs["checkpoint_evaluation"], allow_nan=False
+                    ).encode("utf-8")
+                    if len(encoded) > 1_048_576:
+                        raise ValueError("evaluation report exceeds 1 MiB")
+                    evaluation_report = validated.outputs["checkpoint_evaluation"]
+                except (TypeError, ValueError, AlgorithmConfigurationError):
+                    raise AlgorithmExecutionError(
+                        "XGBoost checkpoint evaluation report is invalid"
+                    ) from None
         source = ExportSource(
             source_kind="xgboost_result",
             model_object=booster,
@@ -923,6 +953,11 @@ def export_result(
             "bundle_uri": bundle.canonical_uri,
             "execution_id": bundle.execution_id,
             "manifest_sha256": bundle.manifest_sha256,
+            **(
+                {"checkpoint_evaluation": evaluation_report}
+                if evaluation_report is not None
+                else {}
+            ),
         },
     )
 

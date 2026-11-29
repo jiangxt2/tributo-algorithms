@@ -31,8 +31,23 @@ from tributo.integrations.algorithm_inputs import (
     INGESTION_RESOLVER_ID,
     IngestionInputInvocation,
 )
+from tributo_algorithms_boosting.evaluation import (
+    CheckpointEvaluation,
+    evaluate_xgboost,
+)
 
 SMOKE_ROW_COUNT = 131_075
+
+
+def evaluate_smoke_checkpoint(
+    booster: Any, *, feature_names: tuple[str, ...], options: dict[str, Any]
+) -> CheckpointEvaluation:
+    """Evaluate a small independent fixture through the installed Wheel."""
+    del options
+    features = np.asarray([[-1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+    return evaluate_xgboost(
+        booster, feature_names=feature_names, batches=[(features, [0, 1])]
+    )
 
 
 def _runtime_versions(
@@ -123,7 +138,12 @@ def _run_training(root: Path, train_path: Path, row_count: int) -> dict[str, Any
                     "selection_metric": "logloss",
                 },
                 "ray": {"storage_path": str(root / "checkpoints")},
-                "output": {"bundle_uri": str(root / "bundle")},
+                "output": {
+                    "bundle_uri": str(root / "bundle"),
+                    "checkpoint_evaluation": {
+                        "callback": "xgboost_single_node_smoke:evaluate_smoke_checkpoint"
+                    },
+                },
             },
         ),
         profile=ExecutionProfile.CLUSTER,
@@ -154,6 +174,10 @@ def _run_training(root: Path, train_path: Path, row_count: int) -> dict[str, Any
     )
 
     outputs = dict(result.execution.outputs)
+    report = outputs.pop("checkpoint_evaluation")
+    assert report["task"] == "binary_classification"
+    assert report["sample_count"] == 2
+    assert result.execution.metrics["checkpoint_evaluation"]["sample_count"] == 2
     bundle = BundleRef(
         canonical_uri=outputs["bundle_uri"],
         bundle_id=outputs["bundle_id"],
