@@ -144,6 +144,44 @@ For H&M, use validation logloss for stopping. XGBoost's distributed AUC is an
 Compute AP, ROC-AUC, and Lift over the complete held-out predictions and labels
 in the calling application.
 
+## Reusable supervised evaluation
+
+`tributo_algorithms_evaluation` provides model-independent, batch-updated
+`BinaryClassificationEvaluator`, `MulticlassClassificationEvaluator`, and
+`RegressionEvaluator`. Call `update(labels, predictions)` for each batch and
+`report()` once at least one row has been evaluated. For example:
+
+```python
+from tributo_algorithms_evaluation import BinaryClassificationEvaluator
+
+evaluator = BinaryClassificationEvaluator(thresholds=[0.3, 0.5, 0.7])
+evaluator.update([0, 1, 1], [0.1, 0.5, 0.9])
+report = evaluator.report()
+```
+
+Binary labels are 0/1, positive label is 1, and scores are probabilities;
+the prediction rule is `score >= threshold`. Multiclass probability columns
+must follow the explicitly supplied integer class order; ties select the first
+class. The confusion matrix is indexed by actual class, then predicted class.
+Macro averages are undefined if a class metric is undefined; weighted averages
+are undefined if a class with nonzero support has an undefined metric. Null
+metrics are listed under `undefined_metrics` for each class or threshold. Both
+classification log losses clip probabilities at `1e-15`. Binary ROC points use
+at most 256 supplied thresholds and AUC is a trapezoidal approximation with
+endpoints, not an exact full-ranking AUC. When ROC is defined, its points are
+ordered by increasing false positive rate and synthetic endpoints have a null
+threshold. The multiclass matrix is limited to 256 classes. R² is undefined for
+fewer than two rows or constant labels.
+
+These functions also consume predictions from logistic regression or random
+forest models; callers provide labels, probabilities and the model's actual
+class order. They do not read data or add a test set to training. Causal effects
+use their own reports and the X-Learner evaluators described below. Causal Core
+estimators return `effect` and `standard_error` in `result.execution.metrics`;
+the published Bundle's `report` role contains the causal report, including the
+confidence interval. These estimates have different semantics from prediction
+accuracy and do not establish an independent held-out evaluation.
+
 ## XGBoost checkpoint evaluation before Bundle export
 
 Formal XGBoost training can optionally call trusted application code after the
@@ -165,9 +203,30 @@ selected checkpoint has been validated and before its Bundle is published. Set
 The referenced function must be importable in the Ray Job execution environment.
 It receives an independent XGBoost `Booster` as its first argument and keyword
 arguments `feature_names` (an ordered tuple) and `options` (a JSON object).
-The application supplies and reads its own evaluation data. Return a mapping
-from nonempty metric names to finite Python `int` or `float` values; the values
-are available as `result.execution.metrics["checkpoint_evaluation"]`. Callback errors,
+The application supplies and reads its own evaluation data. Existing callbacks
+can return a mapping from nonempty metric names to finite Python `int` or `float`
+values. Alternatively, call `evaluate_xgboost` with the Booster, ordered feature
+names and an iterable of `(feature_matrix, labels)` batches, and return its
+`CheckpointEvaluation`. For example:
+
+```python
+from tributo_algorithms_boosting.evaluation import evaluate_xgboost
+
+def evaluate_checkpoint(booster, *, feature_names, options):
+    batches = load_my_evaluation_batches(options)  # Application-owned data source.
+    return evaluate_xgboost(
+        booster, feature_names=feature_names, batches=batches,
+        thresholds=[0.3, 0.5, 0.7], importance_type="gain",
+    )
+```
+
+This adapter supports `binary:logistic`, `multi:softprob`, and
+`reg:squarederror`. Optional tree importance types are `weight`, `gain`, `cover`,
+`total_gain`, and `total_cover`; omitted features have zero importance.
+Metrics are available as `result.execution.metrics["checkpoint_evaluation"]`;
+the structured report is in `result.execution.outputs["checkpoint_evaluation"]`.
+The report must be portable JSON no larger than 1 MiB and is validated before
+Bundle publication. Callback errors,
 an unavailable reference, or invalid metrics fail the run before publication.
 Omitting the configuration retains the existing export behavior. The callback
 is trusted code with the Ray Job's permissions; do not put credentials in options.

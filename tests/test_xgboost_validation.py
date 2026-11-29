@@ -43,6 +43,10 @@ from tributo_algorithms_boosting.contracts import (
 )
 from tributo_algorithms_boosting.data_config import CompleteCoverageDataConfig
 from tributo_algorithms_boosting.descriptor import XGBOOST_DESCRIPTOR
+from tributo_algorithms_boosting.evaluation import (
+    CheckpointEvaluation,
+    evaluate_xgboost,
+)
 from tributo_algorithms_boosting.native import (
     OfficialXGBoostNativeFlavor,
     OfficialXGBoostNativeValidator,
@@ -79,6 +83,108 @@ def _evaluation_callback(
 
 def _evaluation_failure(booster: Any, **kwargs: Any) -> dict[str, float]:
     raise RuntimeError("sensitive callback detail")
+
+
+def _structured_evaluation(
+    booster: Any, *, feature_names: tuple[str, ...], options: dict[str, Any]
+) -> CheckpointEvaluation:
+    result = evaluate_xgboost(
+        booster,
+        feature_names=feature_names,
+        batches=[(np.array([[-1.0], [1.0]], dtype=np.float32), [0, 1])],
+        thresholds=[0.5],
+        importance_type=options.get("importance_type"),
+    )
+    if options.get("proxy"):
+        report = dict(result.report)
+        report["roc"] = MappingProxyType(report["roc"])
+        return CheckpointEvaluation(result.metrics, MappingProxyType(report))
+    return result
+
+
+def _invalid_report(booster: Any, **kwargs: Any) -> CheckpointEvaluation:
+    invalid: object = (
+        "x" * 1_048_577 if kwargs["options"].get("oversized") else float("nan")
+    )
+    return CheckpointEvaluation(metrics={"count": 1}, report={"value": invalid})
+
+
+def test_structured_report_uses_core_delivery_and_invalid_report_blocks_publication(
+    evaluation_export: tuple[Any, Any, Path, Any], tmp_path: Path
+) -> None:
+    _, checkpoint, bundle, _ = evaluation_export
+    from tributo.integrations.algorithm_runtimes.framework_native import (
+        _framework_execution_result,
+    )
+
+    plan = _evaluation_plan(
+        bundle,
+        {
+            "callback": f"{__name__}:_structured_evaluation",
+            "options": {"importance_type": "gain", "proxy": True},
+        },
+    )
+    result = _framework_execution_result(
+        algorithm=SimpleNamespace(checkpoint_source=lambda _: checkpoint),
+        result=SimpleNamespace(metrics={}),
+        plan=plan,
+        run_id="structured-evaluation",
+    )
+    assert result.metrics["checkpoint_evaluation"]["sample_count"] == 2
+    assert result.outputs["checkpoint_evaluation"]["task"] == "binary_classification"
+    assert (
+        result.outputs["checkpoint_evaluation"]["roc"]["points"][0]["threshold"] is None
+    )
+    assert (
+        result.outputs["checkpoint_evaluation"]["feature_importance"]["type"] == "gain"
+    )
+    for oversized in (False, True):
+        rejected = tmp_path / f"invalid-report-{oversized}"
+        with pytest.raises(AlgorithmExecutionError, match="report is invalid"):
+            _export_with_evaluation(
+                checkpoint,
+                rejected,
+                {
+                    "callback": f"{__name__}:_invalid_report",
+                    "options": {"oversized": oversized},
+                },
+            )
+        assert not rejected.exists()
+
+
+@pytest.mark.parametrize(
+    "objective", ["binary:logistic", "multi:softprob", "reg:squarederror"]
+)
+def test_xgboost_evaluator_task_adapters(objective: str) -> None:
+    from sklearn.metrics import log_loss, mean_squared_error
+
+    features = np.array([[-2.0], [-1.0], [1.0], [2.0]], dtype=np.float32)
+    labels = [0, 1, 2, 2] if objective == "multi:softprob" else [0, 0, 1, 1]
+    params = {"objective": objective, "nthread": 1}
+    if objective == "multi:softprob":
+        params["num_class"] = 3
+    booster = xgboost.train(
+        params, xgboost.DMatrix(features, label=labels), num_boost_round=2
+    )
+    result = evaluate_xgboost(
+        booster, feature_names=("feature",), batches=[(features, labels)]
+    )
+    assert result.report["objective"] == objective
+    assert result.report["sample_count"] == 4
+    predictions = booster.predict(xgboost.DMatrix(features))
+    if objective == "reg:squarederror":
+        assert result.report["mse"] == pytest.approx(
+            mean_squared_error(labels, predictions)
+        )
+    else:
+        assert result.report["log_loss"] == pytest.approx(
+            log_loss(
+                labels,
+                predictions,
+                labels=[0, 1, 2] if objective == "multi:softprob" else [0, 1],
+            ),
+            rel=1e-6,
+        )
 
 
 def _invalid_evaluation(booster: Any, **kwargs: Any) -> object:

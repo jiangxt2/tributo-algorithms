@@ -228,6 +228,7 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = [
   "packages/boosting/src/tributo_algorithms_boosting",
+  "packages/evaluation/src/tributo_algorithms_evaluation",
   "packages/catboost/src/tributo_algorithms_catboost",
   "packages/causal-core/src/tributo_algorithms_causal_core",
   "packages/causal-discovery/src/tributo_algorithms_causal_discovery",
