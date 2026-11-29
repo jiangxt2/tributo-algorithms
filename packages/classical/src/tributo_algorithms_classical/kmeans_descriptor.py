@@ -24,7 +24,7 @@ from tributo.training.algorithm_spec import (
 )
 
 _PACKAGE = "tributo-algorithms"
-_VERSION = "0.2.0"
+_VERSION = "0.3.0.dev0"
 _INPUT = "tributo.official.tabular.unlabeled_dense.v1"
 _OUTPUT = "tributo.official.unsupervised.kmeans.clustering.v1"
 _COVERAGE = "tributo.official.distributed.coverage.v1"
@@ -137,11 +137,5 @@ KMEANS_DESCRIPTOR = _descriptor(
     DistributedExactness.EXACT,
 )
 
-MINIBATCH_KMEANS_DESCRIPTOR = _descriptor(
-    _spec("kmeans_minibatch"),
-    "tributo.official.classical.kmeans_minibatch.iterative",
-    "tributo_algorithms_classical.kmeans:MiniBatchKMeans",
-    DistributedExactness.APPROXIMATE,
-)
 
-__all__ = ["KMEANS_DESCRIPTOR", "MINIBATCH_KMEANS_DESCRIPTOR"]
+__all__ = ["KMEANS_DESCRIPTOR"]

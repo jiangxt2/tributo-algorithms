@@ -1,4 +1,4 @@
-"""Distributed KMeans and MiniBatchKMeans with synchronous centroid updates."""
+"""Distributed KMeans with synchronous centroid updates."""
 
 from __future__ import annotations
 
@@ -51,10 +51,10 @@ class DistributedKMeans(
         KMeansModel,
     ]
 ):
-    """Fit centroids through synchronous full-data or mini-batch rounds."""
+    """Fit centroids through synchronous full-data rounds."""
 
     def __init__(self, plan: ResolvedAlgorithmPlan, *, variant: str) -> None:
-        if variant not in {"kmeans", "minibatch"}:
+        if variant != "kmeans":
             raise AlgorithmConfigurationError("unsupported KMeans variant")
         self._plan = plan
         self._feature_names = plan.primary_input_binding.feature_names
@@ -106,16 +106,7 @@ class DistributedKMeans(
         loss = 0.0
         sampled_rows = 0
         dataset_rows = 0
-        reservoir: list[np.ndarray] = []
-        seen = 0
-        batch_size = int(self._plan.algorithm_config.get("batch_size", 128))
-        if self._variant == "minibatch" and batch_size < 1:
-            raise AlgorithmConfigurationError(
-                "MiniBatchKMeans batch_size must be positive"
-            )
-        rng = np.random.default_rng(
-            int(self._plan.algorithm_config.get("seed", 0)) + round_index
-        )
+        del round_index
 
         def accumulate(values: np.ndarray) -> None:
             nonlocal loss, sampled_rows
@@ -136,19 +127,7 @@ class DistributedKMeans(
         for batch in batches:
             batch_values = _matrix(batch, self._feature_names)
             dataset_rows += batch_values.shape[0]
-            if self._variant != "minibatch":
-                accumulate(batch_values)
-                continue
-            for row in batch_values:
-                seen += 1
-                if len(reservoir) < batch_size:
-                    reservoir.append(row.copy())
-                    continue
-                replacement = int(rng.integers(seen))
-                if replacement < batch_size:
-                    reservoir[replacement] = row.copy()
-        if self._variant == "minibatch" and reservoir:
-            accumulate(np.asarray(reservoir, dtype=np.float64))
+            accumulate(batch_values)
         if dataset_rows == 0:
             return {
                 "sums": sums,
@@ -198,19 +177,7 @@ class DistributedKMeans(
         means = old.copy()
         populated = counts > 0
         means[populated] = sums[populated] / counts[populated, None]
-        if self._variant == "minibatch":
-            rate = float(
-                self._plan.algorithm_config.get(
-                    "learning_rate", 1.0 / (round_index + 1)
-                )
-            )
-            if not 0 < rate <= 1:
-                raise AlgorithmConfigurationError(
-                    "MiniBatchKMeans learning_rate must be in (0, 1]"
-                )
-            new_centers = old + rate * (means - old)
-        else:
-            new_centers = means
+        new_centers = means
         return {
             "centers": new_centers,
             "round": np.asarray(round_index + 1, dtype=np.int64),
@@ -300,16 +267,7 @@ def create_algorithm(
     del artifacts
     if implementation is DistributedKMeans:
         return DistributedKMeans(plan, variant="kmeans")
-    if implementation is MiniBatchKMeans:
-        return DistributedKMeans(plan, variant="minibatch")
     raise AlgorithmConfigurationError("KMeans implementation reference drifted")
 
 
-class MiniBatchKMeans(DistributedKMeans):
-    """Marker class selecting the MiniBatchKMeans update rule."""
-
-    def __init__(self, plan: ResolvedAlgorithmPlan) -> None:
-        super().__init__(plan, variant="minibatch")
-
-
-__all__ = ["DistributedKMeans", "MiniBatchKMeans", "create_algorithm"]
+__all__ = ["DistributedKMeans", "create_algorithm"]

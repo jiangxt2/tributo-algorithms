@@ -43,13 +43,11 @@ This repository owns algorithm-domain behavior:
 - algorithm-specific configuration, input/output/coverage validators,
   exporters, flavors, and model metadata.
 
-The current source baseline contains 15 domain source packages, one root
-distribution, 37 `tributo.algorithms` entry points, 9 exporters, 1 validator,
-and 3 model flavors. The aggregate distribution currently declares version
-`0.1.0`; the root lock resolves Tributo `1.2.0` and Ray `2.59.0`. These facts
-describe the checked-in baseline, not a permanent support guarantee. An
-algorithm being present, buildable, or discoverable does not by itself mean
-that it is `tested`, `validated`, or `supported` in Tributo's support model.
+The current source baseline contains four domain source packages, one root
+distribution, 10 `tributo.algorithms` entry points, 5 exporters, 1 validator,
+and 2 model flavors. The aggregate distribution declares version `0.3.0.dev0`.
+Presence or discovery does not by itself mean an algorithm is tested,
+validated, or supported.
 
 The authoritative current capability sources are the checked-in source,
 package metadata, lock file, tests, and the Tributo support/conformance
@@ -65,26 +63,15 @@ changes its primary execution strategy.
 
 | Package | Current algorithms / entry points | Primary Tributo strategy |
 | --- | --- | --- |
-| `classical` | Random Forest and Extra Trees (`joblib` and native ensemble), Logistic/Linear Regression, MultinomialNB, PCA, KMeans, synchronous SGD, Isolation Forest | `RAY_JOBLIB_ESTIMATOR`, `RAY_PARALLEL_ENSEMBLE`, `RAY_ITERATIVE_OPTIMIZATION`, `RAY_MAP_REDUCE` |
-| `boosting` | XGBoost and LightGBM, plus ONNX/UBJ exporters and native validator/flavor | `FRAMEWORK_NATIVE` |
-| `catboost` | Conditional distributed CatBoost ensemble | `RAY_PARALLEL_ENSEMBLE` |
-| `tabular-torch` | DNN (`dnn`) and positive-unlabeled DNN (`pu`), including PU priors and metrics | `RAY_TRAIN_TORCH` / `TorchRecipe` |
-| `timeseries` | Temporal convolution, LSTM, and GRU classifiers | `RAY_TRAIN_TORCH` / `TorchRecipe` |
-| `representation` | Tabular autoencoder | `RAY_TRAIN_TORCH` / `TorchRecipe` |
-| `transformers-nlp` | Pre-tokenized Transformer classifier | `RAY_TRAIN_TORCH` / `TorchRecipe` |
-| `graph-pyg` | GraphSAGE and relational R-GCN node classifiers | `RAY_TRAIN_TORCH` / `RayTorchAdapter` |
-| `recsys-torch` | Two-Tower Recipe and jagged-history Adapter with explicit All-to-All routing | `RAY_TRAIN_TORCH` |
-| `multistage-torch` | Teacher-to-student distillation and pretrain-then-finetune classifier | `RAY_TRAIN_TORCH` / component Adapter stages |
-| `causal-core` | Difference-in-means ATE, linear DML ATE, linear IV ATE | `RAY_MAP_REDUCE` |
-| `causal-discovery` | PC stability causal discovery | `RAY_MAP_REDUCE` |
-| `causal-dr` | Doubly robust/AIPW ATE with nuisance stages | `FRAMEWORK_NATIVE` with component stages |
-| `causal-xlearner` | Five-stage X-Learner and its Bundle exporters/flavor | `FRAMEWORK_NATIVE` with component stages |
-| `causal-dowhy` | DoWhy estimate/refute and GCM root-cause attribution | `FRAMEWORK_NATIVE` with component stages |
+| `classical` | Random Forest (`joblib` and native ensemble), Logistic/Linear Regression, KMeans | `RAY_JOBLIB_ESTIMATOR`, `RAY_PARALLEL_ENSEMBLE`, `RAY_ITERATIVE_OPTIMIZATION` |
+| `boosting` | XGBoost and LightGBM | `FRAMEWORK_NATIVE` |
+| `tabular-torch` | DNN and positive-unlabeled DNN, including PU priors and metrics | `RAY_TRAIN_TORCH` / `TorchRecipe` |
+| `causal-xlearner` | Five-stage X-Learner and its Bundle exporters/flavor | `FRAMEWORK_NATIVE` |
 
 The package directories are source domains, not separately buildable or
 publishable distributions. Every descriptor and artifact producer uses the
 `tributo-algorithms` distribution identity. Install the matching optional
-extra, such as `tributo-algorithms[causal-core]`, for its runtime dependency
+extra, such as `tributo-algorithms[causal-xlearner]`, for its runtime dependency
 closure.
 
 ## Tributo integration boundary
@@ -207,7 +194,7 @@ changing the algorithm's four Contract Bindings.
 
 Cross-domain composition is permitted only through an intentional import of a
 stable public symbol and a complete dependency closure in the consumer's
-optional extra. The causal packages reuse shared causal/XGBoost behavior; do
+optional extra. X-Learner reuses shared XGBoost behavior; do
 not expand private cross-domain imports or omit required external dependencies
 from the consumer's extra. If a shared surface is needed, either use an
 existing exported public symbol or propose a versioned public surface
@@ -235,13 +222,9 @@ a known compatibility boundary, not an approved pattern for new code; changes
 should move the behavior to a supported public or Core-owned mechanism before
 claiming a new support profile.
 
-The migrated Graph PyG, multistage Torch, and jagged recommendation algorithms
-use the Core `RAY_TRAIN_TORCH` role-routing contract and still require their
-fixed-Wheel exact-coverage Gate before being described as validated. DoWhy/GCM
-remain Framework Native. DR and X-Learner build stratified lossless folds, but
-currently materialize filtered datasets in the driver; that is a separate
-scalability limitation and must not be generalized as the Framework Native
-input pattern.
+X-Learner builds stratified lossless folds and currently materializes filtered
+datasets in the driver; this scalability limitation is specific to that
+algorithm and must not be generalized as the Framework Native input pattern.
 
 Daft is a data read/write and ETL concern only. Official algorithm training
 and formal inference use the Ray path. An algorithm package must not add a
@@ -277,18 +260,12 @@ entry points, optional dependency extras, and development configuration. It
 targets Python `>=3.12,<3.14` and depends on the published Tributo range
 `>=1.2`; it does not use a local Tributo source override.
 
-The graph-pyg and all extras constrain Torch to `>=2.5,<2.14` while PyG's
-module imports still call TorchScript APIs deprecated in Torch 2.14. Custom
-ONNX graph builders use `make_model_gen_version` to derive the minimum IR
-required by their declared opsets; do not inherit the installed ONNX package's
-latest IR when the graph does not use its features.
+Custom ONNX graph builders use `make_model_gen_version` to derive the minimum
+IR required by their declared opsets.
 
-On macOS arm64 with Python 3.12, the uv source configuration selects the
-official SciPy 1.15.3 macOS 12 Wheel. DoWhy 0.14 caps SciPy at 1.15.3 on that
-Python version, and the macOS 14 Wheel fails dyld validation on affected
-systems. Preserve the platform marker and official Wheel hash when updating
-the lock. These uv sources are development configuration; pip consumers follow
-the platform-specific installation instructions in `README.md`.
+On macOS arm64 with Python 3.12, the uv source selects the official SciPy
+1.15.3 macOS 12 Wheel to avoid the macOS 14 Wheel dyld issue recorded for
+affected systems. Preserve the marker and Wheel hash when updating the lock.
 
 Keep these dependency layers distinct:
 
@@ -335,7 +312,7 @@ uv build --no-sources
 
 The tests currently cover descriptor metadata, contract validation, algorithm
 mathematics, stage/coverage invariants, exporter/flavor behavior, and package
-conformance. `tests/test_package_conformance.py` verifies all 37 official algorithm entry
+conformance. `tests/test_package_conformance.py` verifies all 10 official algorithm entry
 points from the single installed distribution through Tributo's
 descriptor-only conformance testkit, requires four contract bindings per
 descriptor, and checks that discovery does not import the selected heavy

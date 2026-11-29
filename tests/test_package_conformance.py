@@ -30,16 +30,9 @@ heavy = {
 before = heavy & set(sys.modules)
 reports = []
 expected = {
-    "xgboost.framework_native", "lightgbm.framework_native", "catboost.parallel_ensemble",
-    "difference_in_means_ate", "linear_dml_ate", "linear_iv_ate", "pc_stability_discovery",
-    "dowhy_linear_refutation", "gcm_root_cause", "doubly_robust_ate", "x_learner.framework_native",
-    "extra_trees.joblib", "extra_trees.native", "linear_regression.iterative", "random_forest.joblib",
-    "random_forest.native", "logistic_regression.iterative", "multinomial_nb", "pca.map_reduce",
-    "kmeans.iterative", "kmeans_minibatch.iterative", "sgd_classifier.iterative", "sgd_regressor.iterative",
-    "isolation_forest.parallel_ensemble", "graphsage_node_classifier", "rgcn_node_classifier",
-    "pretrain_finetune_classifier", "teacher_student_distillation", "jagged_embedding_recommender",
-    "two_tower_recommender", "tabular_autoencoder", "dnn", "pu", "temporal_conv_classifier",
-    "lstm_classifier", "gru_classifier", "token_transformer_classifier",
+    "xgboost.framework_native", "lightgbm.framework_native", "x_learner.framework_native",
+    "linear_regression.iterative", "logistic_regression.iterative", "random_forest.joblib",
+    "random_forest.native", "kmeans.iterative", "dnn", "pu",
 }
 for entry_point in importlib.metadata.entry_points(group="tributo.algorithms"):
     distribution = getattr(entry_point, "dist", None)
@@ -47,6 +40,16 @@ for entry_point in importlib.metadata.entry_points(group="tributo.algorithms"):
     if name.lower().replace("_", "-") != "tributo-algorithms":
         continue
     descriptor = entry_point.load()
+    package_version = distribution.version
+    if package_version != "0.3.0.dev0" or descriptor.package_version != package_version:
+        raise AssertionError("descriptor disagrees with the installed development Wheel")
+    package_dependencies = tuple(
+        requirement
+        for value in descriptor.registration.environment.dependencies
+        if (requirement := Requirement(value)).name == "tributo-algorithms"
+    )
+    if len(package_dependencies) != 1 or package_dependencies[0].specifier != SpecifierSet(f"=={package_version}"):
+        raise AssertionError("descriptor does not require the exact installed Wheel version")
     core_specifier = SpecifierSet(descriptor.tributo_version_spec)
     minimum = "1.2" if entry_point.name == "xgboost.framework_native" else "1.1"
     if core_specifier != SpecifierSet(f">={minimum}"):
@@ -90,4 +93,4 @@ if {report.entry_point_name for report in reports} != expected:
     )
 
     assert result.returncode == 0, result.stderr
-    assert '"count": 37' in result.stdout
+    assert '"count": 10' in result.stdout

@@ -1,10 +1,10 @@
-"""Typed ONNX Bundle exporters for PCA and KMeans."""
+"""Typed ONNX Bundle exporter for KMeans."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any
 
 from tributo.algorithms.api import (
     AlgorithmConfigurationError,
@@ -15,74 +15,8 @@ from tributo.algorithms.api import (
 )
 
 from tributo_algorithms_classical.unsupervised_models import (
-    IsolationForestModel,
     KMeansModel,
-    PCAModel,
 )
-
-
-def _onnx_metadata(
-    model: Any,
-    plan: ResolvedAlgorithmPlan,
-    graph_name: str,
-) -> bytes:
-    import numpy as np
-    import onnx
-    from onnx import TensorProto, helper, numpy_helper
-
-    feature_count = len(model.feature_names)
-    input_info = helper.make_tensor_value_info(
-        "float_input", TensorProto.FLOAT, [None, feature_count]
-    )
-    initializers = [
-        numpy_helper.from_array(
-            np.asarray(model.mean, dtype=np.float32),
-            name="mean",
-        ),
-    ]
-    nodes = [
-        helper.make_node("Sub", ["float_input", "mean"], ["centered"]),
-        helper.make_node(
-            "MatMul",
-            ["centered", "components"],
-            ["variable"],
-        ),
-    ]
-    initializers.append(
-        numpy_helper.from_array(
-            np.asarray(model.components, dtype=np.float32).T,
-            name="components",
-        )
-    )
-    output_info = helper.make_tensor_value_info(
-        "variable",
-        TensorProto.FLOAT,
-        [None, int(model.components.shape[0])],
-    )
-    graph = helper.make_graph(
-        nodes,
-        graph_name,
-        [input_info],
-        [output_info],
-        initializer=initializers,
-    )
-    model_proto = helper.make_model_gen_version(
-        graph,
-        producer_name="tributo-algorithms",
-        opset_imports=[helper.make_operatorsetid("", 18)],
-    )
-    model_proto.metadata_props.add(
-        key="feature_names", value=json.dumps(model.feature_names)
-    )
-    model_proto.metadata_props.add(
-        key="distribution_spec_digest",
-        value=plan.runtime.distribution_digest or "",
-    )
-    model_proto.doc_string = ""
-    for node in model_proto.graph.node:
-        node.doc_string = ""
-    onnx.checker.check_model(model_proto)
-    return bytes(model_proto.SerializeToString())
 
 
 def _kmeans_onnx(model: KMeansModel, plan: ResolvedAlgorithmPlan) -> bytes:
@@ -232,46 +166,6 @@ def _bundle_result(
     )
 
 
-def export_pca_model(
-    *,
-    model: PCAModel,
-    plan: ResolvedAlgorithmPlan,
-    run_id: str | None = None,
-) -> AlgorithmExecutionResult:
-    """Export PCA as a typed ONNX transform Bundle."""
-    if not isinstance(model, PCAModel):
-        raise AlgorithmExecutionError("PCA exporter received an invalid model")
-    payload = _onnx_metadata(model, plan, "tributo-pca")
-    artifact = ArtifactDraft.from_payload(
-        name="model",
-        kind="model",
-        format="application/onnx",
-        payload=payload,
-    )
-    from tributo.exporting.models import CheckpointField
-
-    return _bundle_result(
-        artifact=artifact,
-        model=model,
-        plan=plan,
-        run_id=run_id,
-        payload=payload,
-        task_type="feature_transform",
-        output_schema=(
-            CheckpointField(
-                name="variable",
-                dtype="float32",
-                shape=("batch", int(model.components.shape[0])),
-            ),
-        ),
-        output_values={
-            "n_components": int(model.components.shape[0]),
-            "explained_variance": model.explained_variance.tolist(),
-            "explained_variance_ratio": model.explained_variance_ratio.tolist(),
-        },
-    )
-
-
 def export_kmeans_model(
     *,
     model: KMeansModel,
@@ -308,120 +202,6 @@ def export_kmeans_model(
     )
 
 
-def export_isolation_forest_model(
-    *,
-    model: IsolationForestModel,
-    plan: ResolvedAlgorithmPlan,
-    run_id: str | None = None,
-) -> AlgorithmExecutionResult:
-    """Export Isolation Forest raw scores and the explicit score threshold."""
-    if not isinstance(model, IsolationForestModel):
-        raise AlgorithmExecutionError(
-            "Isolation Forest exporter received an invalid model"
-        )
-    from skl2onnx import convert_sklearn
-    from skl2onnx.common.data_types import FloatTensorType
-    from tributo.exporting.models import CheckpointField
-
-    try:
-        converted = convert_sklearn(
-            model.estimator,
-            initial_types=[
-                ("float_input", FloatTensorType([None, len(model.feature_names)]))
-            ],
-            target_opset={"": 18, "ai.onnx.ml": 3},
-        )
-        import numpy as np
-        from onnx import TensorProto, helper, numpy_helper
-
-        score_output = next(
-            output for output in converted.graph.output if output.name == "scores"
-        )
-        del converted.graph.output[:]
-        threshold_output = helper.make_tensor_value_info(
-            "threshold", TensorProto.FLOAT, [None, 1]
-        )
-        converted.graph.output.extend([score_output, threshold_output])
-        converted.graph.initializer.extend(
-            [
-                numpy_helper.from_array(
-                    np.asarray(0, dtype=np.int64), name="threshold_batch_index"
-                ),
-                numpy_helper.from_array(
-                    np.asarray([0], dtype=np.int64), name="threshold_axes_zero"
-                ),
-                numpy_helper.from_array(
-                    np.asarray([1], dtype=np.int64), name="threshold_one"
-                ),
-                numpy_helper.from_array(
-                    np.asarray(
-                        [[float(cast(Any, model.estimator).offset_)]],
-                        dtype=np.float32,
-                    ),
-                    name="threshold_value",
-                ),
-            ]
-        )
-        converted.graph.node.extend(
-            [
-                helper.make_node("Shape", ["float_input"], ["threshold_input_shape"]),
-                helper.make_node(
-                    "Gather",
-                    ["threshold_input_shape", "threshold_batch_index"],
-                    ["threshold_batch_size"],
-                    axis=0,
-                ),
-                helper.make_node(
-                    "Unsqueeze",
-                    ["threshold_batch_size", "threshold_axes_zero"],
-                    ["threshold_batch_dim"],
-                ),
-                helper.make_node(
-                    "Concat",
-                    ["threshold_batch_dim", "threshold_one"],
-                    ["threshold_shape"],
-                    axis=0,
-                ),
-                helper.make_node(
-                    "Expand", ["threshold_value", "threshold_shape"], ["threshold"]
-                ),
-            ]
-        )
-        converted.graph.name = "tributo-isolation-forest"
-        converted.doc_string = ""
-        for node in converted.graph.node:
-            node.doc_string = ""
-        payload = converted.SerializeToString()
-    except Exception as exc:
-        raise AlgorithmExecutionError(
-            f"Isolation Forest ONNX export failed: {type(exc).__name__}"
-        ) from exc
-    artifact = ArtifactDraft.from_payload(
-        name="model",
-        kind="model",
-        format="application/onnx",
-        payload=payload,
-    )
-    return _bundle_result(
-        artifact=artifact,
-        model=model,
-        plan=plan,
-        run_id=run_id,
-        payload=payload,
-        task_type="anomaly_detection",
-        output_schema=(
-            CheckpointField(name="scores", dtype="float32", shape=("batch", 1)),
-            CheckpointField(name="threshold", dtype="float32", shape=("batch", 1)),
-        ),
-        output_values={
-            "n_estimators": len(cast(Any, model.estimator).estimators_),
-            "threshold": float(cast(Any, model.estimator).offset_),
-        },
-    )
-
-
 __all__ = [
-    "export_isolation_forest_model",
     "export_kmeans_model",
-    "export_pca_model",
 ]

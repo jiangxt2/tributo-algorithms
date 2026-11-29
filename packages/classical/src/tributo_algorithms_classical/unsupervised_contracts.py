@@ -125,21 +125,6 @@ class UnlabeledDenseInputValidator:
         return value
 
 
-class PCAOutputValidator:
-    """Require a successful PCA Bundle result."""
-
-    api_version = 1
-    schema_digest = "8" * 64
-
-    def validate(self, value: Mapping[str, Any]) -> Mapping[str, Any]:
-        outputs = value.get("outputs")
-        if value.get("status") != "succeeded" or not isinstance(outputs, Mapping):
-            raise ValueError("PCA output requires successful execution")
-        if not outputs.get("bundle_uri"):
-            raise ValueError("PCA output requires bundle_uri")
-        return value
-
-
 class KMeansOutputValidator:
     """Require a successful KMeans Bundle result."""
 
@@ -154,23 +139,6 @@ class KMeansOutputValidator:
             raise ValueError("KMeans output requires bundle_uri")
         if not isinstance(outputs.get("n_clusters"), int):
             raise ValueError("KMeans output requires n_clusters")
-        return value
-
-
-class IsolationForestOutputValidator:
-    """Require a successful anomaly-score Bundle result."""
-
-    api_version = 1
-    schema_digest = "b" * 64
-
-    def validate(self, value: Mapping[str, Any]) -> Mapping[str, Any]:
-        outputs = value.get("outputs")
-        if value.get("status") != "succeeded" or not isinstance(outputs, Mapping):
-            raise ValueError("Isolation Forest output requires successful execution")
-        if not outputs.get("bundle_uri"):
-            raise ValueError("Isolation Forest output requires bundle_uri")
-        if "threshold" not in outputs:
-            raise ValueError("Isolation Forest output requires threshold")
         return value
 
 
@@ -190,8 +158,6 @@ class UnsupervisedCoverageValidator:
 
 __all__ = [
     "KMeansOutputValidator",
-    "IsolationForestOutputValidator",
-    "PCAOutputValidator",
     "UnlabeledDenseInputValidator",
     "UnsupervisedConfigValidator",
     "UnsupervisedCoverageValidator",
