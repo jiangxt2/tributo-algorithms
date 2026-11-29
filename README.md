@@ -154,6 +154,12 @@ ordered by increasing false positive rate and synthetic endpoints have a null
 threshold. The multiclass matrix is limited to 256 classes. R² is undefined for
 fewer than two rows or constant labels.
 
+For `evaluate_xgboost`, the default threshold is `0.5`. With both classes
+present, its single-threshold approximate AUC equals the balanced accuracy at
+that threshold and does not capture the complete ranking. Use multiple
+thresholds spanning the score distribution for a more detailed approximation,
+or compute exact ROC-AUC from the complete held-out predictions when needed.
+
 These functions also consume predictions from logistic regression or random
 forest models; callers provide labels, probabilities and the model's actual
 class order. They do not read data or add a test set to training. Causal effects
