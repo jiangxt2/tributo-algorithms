@@ -95,28 +95,6 @@ class RandomForestJoblibRecipe(JoblibEstimatorRecipe):
         return PickleCodec()
 
 
-class ExtraTreesJoblibRecipe(RandomForestJoblibRecipe):
-    """Use sklearn's randomized Extra Trees estimator with Ray Joblib."""
-
-    def build_estimator(self, config: Mapping[str, Any]) -> object:
-        common = {
-            "n_estimators": int(config.get("n_estimators", 32)),
-            "max_depth": config.get("max_depth"),
-            "max_features": config.get("max_features", "sqrt"),
-            "random_state": int(config.get("seed", 42)),
-        }
-        if config.get("task", "classification") == "regression":
-            from sklearn.ensemble import ExtraTreesRegressor
-
-            return ExtraTreesRegressor(**common)
-        from sklearn.ensemble import ExtraTreesClassifier
-
-        return ExtraTreesClassifier(
-            **common,
-            class_weight=config.get("class_weight"),
-        )
-
-
 class RandomForestEnsemble(ParallelEnsembleAlgorithm[TreeUnitModel, SklearnModel]):
     """Expose one deterministic bootstrap tree as each independent unit."""
 
@@ -229,75 +207,7 @@ class RandomForestEnsemble(ParallelEnsembleAlgorithm[TreeUnitModel, SklearnModel
         return True
 
 
-class ExtraTreesEnsemble(RandomForestEnsemble):
-    """Fit independent randomized Extra Trees without bootstrap sampling."""
-
-    def fit_unit(
-        self,
-        unit: EnsembleUnitSpec,
-        inputs: Mapping[str, object],
-        context: AlgorithmExecutionContext,
-    ) -> TreeUnitModel:
-        del context
-        view, features, labels = _arrays(inputs)
-        task = str(unit.payload.get("task", "classification"))
-        if task == "regression":
-            from sklearn.tree import ExtraTreeRegressor
-
-            estimator = ExtraTreeRegressor(
-                max_depth=unit.payload.get("max_depth"),
-                max_features=unit.payload.get("max_features", "sqrt"),
-                random_state=unit.seed,
-            )
-            classes: tuple[object, ...] = ()
-        else:
-            from sklearn.tree import ExtraTreeClassifier
-
-            estimator = ExtraTreeClassifier(
-                max_depth=unit.payload.get("max_depth"),
-                max_features=unit.payload.get("max_features", "sqrt"),
-                random_state=unit.seed,
-                class_weight=unit.payload.get("class_weight"),
-            )
-            classes = tuple(np.unique(labels).tolist())
-        estimator.fit(features, labels)
-        return TreeUnitModel(
-            estimator=estimator,
-            feature_names=view.feature_names,
-            task=task,
-            classes=classes,
-            n_outputs=1,
-        )
-
-    def finalize_ensemble(self, merged: object) -> SklearnModel:
-        units = cast(tuple[TreeUnitModel, ...], merged)
-        if not units:
-            raise ValueError("Extra Trees requires at least one tree")
-        first = units[0]
-        if any(
-            unit.feature_names != first.feature_names or unit.task != first.task
-            for unit in units
-        ):
-            raise ValueError("Extra Trees unit metadata is inconsistent")
-        if first.task == "regression":
-            from sklearn.ensemble import ExtraTreesRegressor
-
-            ensemble: Any = ExtraTreesRegressor(n_estimators=len(units))
-        else:
-            from sklearn.ensemble import ExtraTreesClassifier
-
-            ensemble = ExtraTreesClassifier(n_estimators=len(units))
-            ensemble.classes_ = np.asarray(first.classes)
-            ensemble.n_classes_ = len(first.classes)
-        ensemble.estimators_ = [unit.estimator for unit in units]
-        ensemble.n_features_in_ = len(first.feature_names)
-        ensemble.n_outputs_ = first.n_outputs
-        return SklearnModel(ensemble, first.feature_names, first.task)
-
-
 __all__ = [
-    "ExtraTreesEnsemble",
-    "ExtraTreesJoblibRecipe",
     "PickleCodec",
     "RandomForestEnsemble",
     "RandomForestJoblibRecipe",

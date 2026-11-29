@@ -10,6 +10,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
@@ -38,45 +39,74 @@ def _verifier_module() -> ModuleType:
     return module
 
 
-def test_release_tag_resolves_the_single_distribution() -> None:
+@pytest.fixture
+def release_root(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "tributo-algorithms"\nversion = "0.3.0"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+@pytest.fixture
+def development_root(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "tributo-algorithms"\nversion = "0.3.0.dev0"\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_release_tag_resolves_the_single_distribution(release_root: Path) -> None:
     resolver = _resolver_module()
 
-    release = resolver.resolve_release_package(_ROOT, "tributo-algorithms-v0.2.0")
+    release = resolver.resolve_release_package(
+        release_root, "tributo-algorithms-v0.3.0"
+    )
 
     assert release.distribution == "tributo-algorithms"
-    assert release.version == "0.2.0"
+    assert release.version == "0.3.0"
 
 
 @pytest.mark.parametrize(
     "tag, message",
     [
-        ("tributo-algorithms-0.2.0", "must match"),
-        ("../tributo-algorithms-v0.2.0", "must match"),
-        ("unknown-v0.2.0", "must match"),
+        ("tributo-algorithms-0.3.0", "must match"),
+        ("../tributo-algorithms-v0.3.0", "must match"),
+        ("unknown-v0.3.0", "must match"),
         ("tributo-algorithms-v0.1.0", "does not match project version"),
     ],
 )
 def test_release_tag_rejects_unsafe_or_inconsistent_values(
+    release_root: Path,
     tag: str,
     message: str,
 ) -> None:
     resolver = _resolver_module()
 
     with pytest.raises(ValueError, match=message):
-        resolver.resolve_release_package(_ROOT, tag)
+        resolver.resolve_release_package(release_root, tag)
 
 
-def test_release_resolver_writes_github_step_outputs(tmp_path: Path) -> None:
+def test_release_tag_rejects_development_version(development_root: Path) -> None:
+    resolver = _resolver_module()
+    with pytest.raises(ValueError, match="does not match project version"):
+        resolver.resolve_release_package(development_root, "tributo-algorithms-v0.3.0")
+
+
+def test_release_resolver_writes_github_step_outputs(
+    tmp_path: Path, release_root: Path
+) -> None:
     github_output = tmp_path / "github-output"
 
     result = subprocess.run(
         [
             sys.executable,
             str(_RESOLVER),
-            "--root",
-            str(_ROOT),
             "--tag",
-            "tributo-algorithms-v0.2.0",
+            "tributo-algorithms-v0.3.0",
+            "--root",
+            str(release_root),
             "--github-output",
             str(github_output),
         ],
@@ -88,7 +118,7 @@ def test_release_resolver_writes_github_step_outputs(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert github_output.read_text(encoding="utf-8").splitlines() == [
         "distribution=tributo-algorithms",
-        "version=0.2.0",
+        "version=0.3.0",
     ]
 
 
@@ -98,29 +128,18 @@ def test_root_metadata_declares_one_distribution_and_all_domain_extras() -> None
     assert project["project"]["name"] == "tributo-algorithms"
     assert project["project"]["dependencies"] == ["tributo>=1.2"]
     entry_points = project["project"]["entry-points"]
-    assert len(entry_points["tributo.algorithms"]) == 37
-    assert len(entry_points["tributo.exporters"]) == 9
+    assert len(entry_points["tributo.algorithms"]) == 10
+    assert len(entry_points["tributo.exporters"]) == 5
     assert len(entry_points["tributo.validators"]) == 1
-    assert len(entry_points["tributo.model_flavors"]) == 3
+    assert len(entry_points["tributo.model_flavors"]) == 2
 
     extras = project["project"]["optional-dependencies"]
     assert set(extras) == {
         "all",
         "boosting",
-        "catboost",
-        "causal-core",
-        "causal-discovery",
-        "causal-dowhy",
-        "causal-dr",
         "causal-xlearner",
         "classical",
-        "graph-pyg",
-        "multistage-torch",
-        "recsys-torch",
-        "representation",
         "tabular-torch",
-        "timeseries",
-        "transformers-nlp",
     }
     assert all(
         not dependency.startswith("tributo-algorithms-")
@@ -133,9 +152,39 @@ def test_root_metadata_declares_one_distribution_and_all_domain_extras() -> None
         for extra, dependencies in extras.items()
         if extra != "all"
     )
-    assert "torch>=2.5,<2.14" in extras["graph-pyg"]
-    assert "torch>=2.5,<2.14" in extras["all"]
+    assert "torch>=2.5" in extras["all"]
     assert not list((_ROOT / "packages").glob("*/pyproject.toml"))
+
+
+def test_locked_scipy_wheel_is_scoped_to_macos_arm64_python312() -> None:
+    project = tomllib.loads((_ROOT / "pyproject.toml").read_text())
+    source = project["tool"]["uv"]["sources"]["scipy"]
+    marker = Marker(source["marker"])
+    target = {
+        "sys_platform": "darwin",
+        "platform_machine": "arm64",
+        "python_version": "3.12",
+    }
+    assert marker.evaluate(target)
+    for override in (
+        {"sys_platform": "linux"},
+        {"platform_machine": "x86_64"},
+        {"python_version": "3.13"},
+    ):
+        assert not marker.evaluate({**target, **override})
+
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text())
+    wheels = [
+        wheel
+        for package in lock["package"]
+        if package["name"] == "scipy" and package["source"].get("url") == source["url"]
+        for wheel in package["wheels"]
+        if wheel["url"] == source["url"]
+    ]
+    assert len(wheels) == 1
+    assert wheels[0]["hash"] == (
+        "sha256:185cd3d6d05ca4b44a8f1595af87f9c372bb6acf9c808e99aa3e9aa03bd98cf6"
+    )
 
 
 @pytest.mark.parametrize(
@@ -175,10 +224,10 @@ def test_ci_and_release_workflows_cover_single_artifact_flow() -> None:
     assert "uv sync --locked --extra all --group dev" in ci
     assert "uv build --no-sources" in ci
     assert "--distribution tributo-algorithms" in ci
-    assert "--expected-entry-points 37" in ci
-    assert "--expected-exporters 9" in ci
+    assert "--expected-entry-points 10" in ci
+    assert "--expected-exporters 5" in ci
     assert "--expected-validators 1" in ci
-    assert "--expected-model-flavors 3" in ci
+    assert "--expected-model-flavors 2" in ci
     assert "--expected-extras all boosting" in ci
     assert "branches: [master]" in ci
     assert "path: Tributo" not in ci
@@ -190,7 +239,7 @@ def test_ci_and_release_workflows_cover_single_artifact_flow() -> None:
     assert "--default-index https://pypi.org/simple" in release
     assert "--default-index https://test.pypi.org/simple" in release
     assert '--no-deps --reinstall-package "${DISTRIBUTION}"' in release
-    assert "--expected-exporters 9" in release
+    assert "--expected-exporters 5" in release
     assert "--expected-extras all boosting" in release
     assert "needs: [build, verify-testpypi]" in release
     assert "sha256sum --check SHA256SUMS" in release

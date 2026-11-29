@@ -39,13 +39,11 @@ jobs:
           "${RUNNER_TEMP}/tributo-algorithms-source-free/bin/python" \
             scripts/verify_installed_distribution.py \
             --distribution tributo-algorithms \
-            --expected-entry-points 37 \
-            --expected-exporters 9 \
+            --expected-entry-points 10 \
+            --expected-exporters 5 \
             --expected-validators 1 \
-            --expected-model-flavors 3 \
-            --expected-extras all boosting catboost causal-core causal-discovery causal-dowhy \
-              causal-dr causal-xlearner classical graph-pyg multistage-torch recsys-torch \
-              representation tabular-torch timeseries transformers-nlp \
+            --expected-model-flavors 2 \
+            --expected-extras all boosting causal-xlearner classical tabular-torch \
             --require-scalar-single-column-binding
 
   xgboost-single-node-smoke:

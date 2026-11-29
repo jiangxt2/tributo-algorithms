@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
 
 import numpy as np
 import pytest
@@ -13,8 +12,6 @@ from sklearn.ensemble import RandomForestClassifier
 from tributo.algorithms.input.tabular import InMemoryTabularInputView
 from tributo.algorithms.spi import AlgorithmExecutionContext
 from tributo_algorithms_classical import (
-    EXTRA_TREES_JOBLIB_DESCRIPTOR,
-    EXTRA_TREES_NATIVE_DESCRIPTOR,
     LINEAR_REGRESSION_DESCRIPTOR,
     LOGISTIC_REGRESSION_DESCRIPTOR,
     RANDOM_FOREST_JOBLIB_DESCRIPTOR,
@@ -27,13 +24,7 @@ from tributo_algorithms_classical.linear_regression import (
 from tributo_algorithms_classical.logistic_regression import (
     BinaryL2LogisticRegression,
 )
-from tributo_algorithms_classical.multinomial_nb import (
-    MULTINOMIAL_NB_DESCRIPTOR,
-    DistributedMultinomialNB,
-)
 from tributo_algorithms_classical.random_forest import (
-    ExtraTreesEnsemble,
-    ExtraTreesJoblibRecipe,
     RandomForestEnsemble,
 )
 
@@ -54,19 +45,14 @@ def test_official_descriptors_use_public_v2_contracts() -> None:
     descriptors = (
         RANDOM_FOREST_JOBLIB_DESCRIPTOR,
         RANDOM_FOREST_NATIVE_DESCRIPTOR,
-        EXTRA_TREES_JOBLIB_DESCRIPTOR,
-        EXTRA_TREES_NATIVE_DESCRIPTOR,
         LOGISTIC_REGRESSION_DESCRIPTOR,
         LINEAR_REGRESSION_DESCRIPTOR,
-        MULTINOMIAL_NB_DESCRIPTOR,
     )
 
     assert {descriptor.name for descriptor in descriptors} == {
         "random_forest",
-        "extra_trees",
         "logistic_regression",
         "linear_regression",
-        "multinomial_nb",
     }
     for descriptor in descriptors:
         assert descriptor.api_version == 2
@@ -106,44 +92,6 @@ def test_random_forest_native_is_conditional_until_parity_gate() -> None:
     assert policy.exactness.value == "conditional"
 
 
-def test_multinomial_nb_map_reduce_matches_single_and_two_shards() -> None:
-    from tributo.algorithms.api import ResolvedAlgorithmPlan
-
-    plan = cast(
-        ResolvedAlgorithmPlan,
-        SimpleNamespace(
-            primary_input_binding=SimpleNamespace(
-                feature_names=("f0", "f1"),
-                label_name="label",
-                sample_weight_name=None,
-            ),
-            algorithm_config={"alpha": 1.0, "fit_prior": True},
-        ),
-    )
-    algorithm = DistributedMultinomialNB(plan)
-    batch = {
-        "f0": np.asarray([1.0, 2.0, 3.0, 4.0]),
-        "f1": np.asarray([0.0, 1.0, 0.0, 1.0]),
-        "label": np.asarray([0, 0, 1, 1]),
-    }
-    context = AlgorithmExecutionContext(inputs={})
-    single = algorithm.finalize_model(algorithm.map_partition((batch,), context))
-    left = algorithm.map_partition(
-        ({name: values[:2] for name, values in batch.items()},), context
-    )
-    right = algorithm.map_partition(
-        ({name: values[2:] for name, values in batch.items()},), context
-    )
-    merged = algorithm.finalize_model(algorithm.merge_states(left, right))
-
-    np.testing.assert_allclose(
-        single.estimator.feature_count_,
-        merged.estimator.feature_count_,
-    )
-    np.testing.assert_array_equal(single.estimator.classes_, np.asarray([0, 1]))
-    assert single.row_count == merged.row_count == 4
-
-
 def test_native_random_forest_matches_fixed_sklearn_predictions() -> None:
     algorithm = RandomForestEnsemble()
     view = _view()
@@ -168,22 +116,6 @@ def test_native_random_forest_matches_fixed_sklearn_predictions() -> None:
         baseline.predict(features),
     )
     assert float(np.mean(model.estimator.predict(features) == labels)) == 1.0
-
-
-def test_extra_trees_reuses_joblib_and_parallel_unit_hooks() -> None:
-    assert (
-        ExtraTreesJoblibRecipe()
-        .build_estimator({"n_estimators": 4, "seed": 7})
-        .n_estimators
-        == 4
-    )
-    algorithm = ExtraTreesEnsemble()
-    view = _view()
-    units = algorithm.plan_units({"unit_count": 4}, object(), seed=7)
-    context = AlgorithmExecutionContext(inputs={"train": view})
-    fitted = tuple(algorithm.fit_unit(unit, {"train": view}, context) for unit in units)
-    model = algorithm.finalize_ensemble(algorithm.merge_units(fitted))
-    assert len(model.estimator.estimators_) == 4
 
 
 def test_linear_regression_reuses_iterative_optimization_hook() -> None:
