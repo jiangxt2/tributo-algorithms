@@ -212,11 +212,15 @@ names and an iterable of `(feature_matrix, labels)` batches, and return its
 ```python
 from tributo_algorithms_boosting.evaluation import evaluate_xgboost
 
+
 def evaluate_checkpoint(booster, *, feature_names, options):
     batches = load_my_evaluation_batches(options)  # Application-owned data source.
     return evaluate_xgboost(
-        booster, feature_names=feature_names, batches=batches,
-        thresholds=[0.3, 0.5, 0.7], importance_type="gain",
+        booster,
+        feature_names=feature_names,
+        batches=batches,
+        thresholds=[0.3, 0.5, 0.7],
+        importance_type="gain",
     )
 ```
 
