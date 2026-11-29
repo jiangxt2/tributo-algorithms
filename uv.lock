@@ -2430,7 +2430,7 @@ wheels = [
 
 [[package]]
 name = "tributo"
-version = "1.2.0"
+version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2444,9 +2444,9 @@ dependencies = [
     { name = "requests" },
     { name = "s3fs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/a7/ad2edb478888f1cbd36a0b74995d05c78651655eb74ee6e6714701e3b5d9/tributo-1.2.0.tar.gz", hash = "sha256:26e20d9555430072274965661496076857eecd894b0a449c5b74418bc156f734", size = 1634381, upload-time = "2026-10-15T12:21:48.993Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2b/9b/68d8d3297b9d2b40e6e500b06e3a443b14fc628a68a0d3f1234bb83902ad/tributo-1.3.0.tar.gz", hash = "sha256:f90400cb6f42d128c798a66aa9b1e1769b008ca0a196612fe41940ce108c40ca", size = 1828847, upload-time = "2026-11-28T13:03:28.679Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/0e/4cb9bd5ac1551ea616561b9985479c38728a2f4eb71f1626688f3e1f6bc4/tributo-1.2.0-py3-none-any.whl", hash = "sha256:ad9c7bee0ac6100ebf6d413a9b66b4474ff213abe422af5332ed43435439db81", size = 829014, upload-time = "2026-10-15T12:21:46.65Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/45/844198975fe1bdf813126dcc3e7c8ed28849c399f01c7a6cacc3ef27b11f/tributo-1.3.0-py3-none-any.whl", hash = "sha256:a7e8ad59c5f09ac6f7b216e974c69c58413c783edb6659620fe1ee44f770b7e8", size = 857758, upload-time = "2026-11-28T13:03:26.674Z" },
 ]
 
 [package.optional-dependencies]

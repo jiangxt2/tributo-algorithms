@@ -6,13 +6,21 @@ import hashlib
 import json
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import xgboost
 from tributo.algorithms.api import DistributionStrategy
+from tributo.data import IngestionRequest
+from tributo.data.source_config import ParquetSourceConfig
 from tributo.exceptions import ModelLoadError
+from tributo.explainability import ExplainabilityRequest
+from tributo.explainability.protocols import ExplainableModelContext
+from tributo.explainability.shap import ShapAdapter
+from tributo.exporting.capabilities import get_default_capability_registry
 from tributo.exporting.models import (
     ArtifactFile,
     LogicalArtifact,
@@ -26,6 +34,7 @@ from tributo_algorithms_boosting.native import (
     OfficialXGBoostNativeValidator,
     OfficialXGBoostONNXExporter,
     OfficialXGBoostUBJExporter,
+    XGBoostExplainabilityRequest,
 )
 
 
@@ -111,6 +120,10 @@ def test_xgboost_wheel_owns_multi_format_delivery_plugins() -> None:
         == "official-xgboost-native-runtime-v1"
     )
     assert OfficialXGBoostNativeFlavor.flavor_id == "official-xgboost-native-v1"
+    capability = get_default_capability_registry().for_flavor(
+        OfficialXGBoostNativeFlavor.flavor_id
+    )
+    assert "attribution.tree-shap" in capability.conditional_operations
 
 
 @pytest.mark.parametrize("booster_names", [None, ["x0", "x1"]])
@@ -168,6 +181,32 @@ def test_native_ubj_flavor_predicts_without_feature_metadata(tmp_path: Path) -> 
     np.testing.assert_allclose(actual["probabilities"][:, 1], expected)
 
 
+def test_native_tree_attribution_rejects_linear_booster(tmp_path: Path) -> None:
+    features = np.asarray([[0.0], [1.0], [2.0]], dtype=np.float32)
+    with xgboost.config_context(verbosity=0):
+        booster = xgboost.train(
+            {"booster": "gblinear", "objective": "reg:squarederror", "nthread": 1},
+            xgboost.DMatrix(features, label=features[:, 0]),
+            num_boost_round=2,
+        )
+        artifact = _native_xgboost_artifact(tmp_path, booster, None)
+        model = OfficialXGBoostNativeFlavor().load(
+            artifact, role="native", architecture_id="xgboost"
+        )
+        request = SimpleNamespace(
+            output_target="raw",
+            output_selection="all",
+            approximate=True,
+            allow_approximate=True,
+        )
+        assert model.native_attribution_id is None
+        assert not model.native_attribution_support(request).supported
+        with pytest.raises(ValueError, match="does not support tree attribution"):
+            model.prepare_native_attribution(
+                request, feature_names=(), reference_data=None
+            )
+
+
 def test_xgboost_config_contract_requires_data_runtime_and_output() -> None:
     value = {
         "data": {"label_col": "label", "feature_columns": ["x0", "x1"]},
@@ -215,3 +254,154 @@ np.testing.assert_allclose(
         timeout=30,
     )
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+@pytest.fixture
+def attribution_booster_logging(booster_kind: str) -> Iterator[None]:
+    if booster_kind == "dart":
+        with xgboost.config_context(verbosity=0):
+            yield
+    else:
+        yield
+
+
+@pytest.mark.parametrize(
+    ("task", "booster_kind"),
+    [
+        pytest.param("regression", "gbtree", id="regression-gbtree"),
+        pytest.param("binary", "gbtree", id="binary-gbtree"),
+        pytest.param("multiclass", "gbtree", id="multiclass-gbtree"),
+        pytest.param("binary", "dart", id="binary-dart"),
+    ],
+)
+def test_native_attribution_explicit_approximate_mode(
+    tmp_path: Path, task: str, booster_kind: str, attribution_booster_logging: None
+) -> None:
+    rng = np.random.default_rng(42)
+    features = rng.normal(size=(96, 3)).astype(np.float32)
+    signal = features[:, 0] * features[:, 1] + features[:, 2]
+    if task == "multiclass":
+        labels = np.digitize(signal, [-0.5, 0.5])
+    elif task == "binary":
+        labels = (signal > 0).astype(np.float32)
+    else:
+        labels = signal
+    objective = {
+        "regression": "reg:squarederror",
+        "binary": "binary:logistic",
+        "multiclass": "multi:softprob",
+    }[task]
+    params = {
+        "booster": booster_kind,
+        "objective": objective,
+        "max_depth": 3,
+        "min_child_weight": 0,
+        "nthread": 1,
+        "seed": 42,
+    }
+    if task == "multiclass":
+        params["num_class"] = 3
+    names = ["x0", "x1", "x2"]
+    matrix = xgboost.DMatrix(features, label=labels, feature_names=names)
+    booster = xgboost.train(params, matrix, num_boost_round=8)
+    artifact = _native_xgboost_artifact(tmp_path, booster, names)
+    model = OfficialXGBoostNativeFlavor().load(
+        artifact, role="native", architecture_id="xgboost"
+    )
+    request = XGBoostExplainabilityRequest(
+        bundle_uri="/models/bundle",
+        input=IngestionRequest(
+            source=ParquetSourceConfig(path="/data/input.parquet"), engine="ray"
+        ),
+        output_target="raw_margin",
+        backend="tree",
+        allow_approximate=True,
+        result_uri="/results/explanation",
+        request_id="attribution",
+    )
+    context = ExplainableModelContext(
+        bundle_uri=request.bundle_uri,
+        model_role="native",
+        artifact_name=artifact.descriptor.name,
+        artifact_format=artifact.descriptor.format,
+        flavor_id=artifact.descriptor.flavor_id,
+        artifact_path=artifact.entrypoint_path,
+        model_object=model,
+        feature_names=tuple(names),
+        native_attribution_id=model.native_attribution_id,
+    )
+    adapter = ShapAdapter()
+
+    outputs = []
+    for approximate in (False, True):
+        selected = request.model_copy(update={"approximate": approximate})
+        decision = adapter.supports(context, selected)
+        prepared = adapter.prepare(context, selected)
+        assert decision.supported
+        assert (
+            decision.exactness
+            == prepared.exactness
+            == ("approximate" if approximate else "exact")
+        )
+        explanation = prepared.explain(features)
+        expected = booster.predict(
+            matrix, pred_contribs=True, approx_contribs=approximate, strict_shape=True
+        )
+        np.testing.assert_allclose(
+            explanation.values, expected[:, :, :-1].transpose(0, 2, 1)
+        )
+        np.testing.assert_allclose(explanation.base_values, expected[:, :, -1])
+        np.testing.assert_allclose(
+            explanation.values.sum(axis=1) + explanation.base_values,
+            explanation.model_outputs,
+            rtol=1e-4,
+            atol=1e-5,
+        )
+        rows = adapter.explain_batch(
+            prepared,
+            features[:2],
+            input_ids=("0", "1"),
+            model_digest="a" * 64,
+            request=selected,
+        )
+        assert rows
+        assert {row.exactness for row in rows} == {decision.exactness}
+        for row in rows:
+            row_index = int(row.input_id)
+            output_index = int(row.output_id.removeprefix("output_"))
+            feature_index = names.index(row.feature_name)
+            np.testing.assert_allclose(
+                row.contribution, expected[row_index, output_index, feature_index]
+            )
+            np.testing.assert_allclose(
+                row.base_value, expected[row_index, output_index, -1]
+            )
+        outputs.append(explanation.values)
+
+    assert not np.allclose(outputs[0], outputs[1])
+    default = adapter.prepare(context, request)
+    assert default.exactness == "exact"
+    np.testing.assert_allclose(default.explain(features).values, outputs[0])
+    core_request = ExplainabilityRequest.model_validate(
+        request.model_dump(exclude={"approximate"})
+    )
+    assert adapter.prepare(context, core_request).exactness == "exact"
+
+    unsupported = request.model_copy(update={"output_target": "probability"})
+    assert not adapter.supports(context, unsupported).supported
+    with pytest.raises(ValueError, match="supports raw outputs"):
+        adapter.prepare(context, unsupported)
+
+    forbidden = request.model_copy(
+        update={"approximate": True, "allow_approximate": False}
+    )
+    assert not adapter.supports(context, forbidden).supported
+    with pytest.raises(ValueError, match="requires allow_approximate=true"):
+        adapter.prepare(context, forbidden)
+
+    selected = request.model_copy(update={"approximate": True})
+    restored = XGBoostExplainabilityRequest.model_validate_json(
+        selected.model_dump_json()
+    )
+    assert restored.approximate is True
+    assert adapter.prepare(context, restored).exactness == "approximate"

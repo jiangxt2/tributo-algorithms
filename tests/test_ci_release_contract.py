@@ -264,7 +264,7 @@ def test_xgboost_single_node_smoke_profile_matches_the_lock() -> None:
     }
 
     assert profile["PYTHON_VERSION"] == "3.12"
-    assert profile["TRIBUTO_CORE_VERSION"] == locked_versions["tributo"] == "1.2.0"
+    assert profile["TRIBUTO_CORE_VERSION"] == locked_versions["tributo"] == "1.3.0"
     assert profile["RAY_VERSION"] == locked_versions["ray"] == "2.59.0"
     assert profile["RAY_IMAGE"].startswith("rayproject/ray:2.59.0-py312@sha256:")
     image_digest = profile["RAY_IMAGE"].split("@sha256:", maxsplit=1)[1]
@@ -333,7 +333,7 @@ def test_xlearner_single_node_smoke_profile_matches_the_lock() -> None:
     }
 
     assert profile["PYTHON_VERSION"] == "3.12"
-    assert profile["TRIBUTO_CORE_VERSION"] == locked_versions["tributo"] == "1.2.0"
+    assert profile["TRIBUTO_CORE_VERSION"] == locked_versions["tributo"] == "1.3.0"
     assert profile["RAY_VERSION"] == locked_versions["ray"] == "2.59.0"
     assert profile["RAY_IMAGE"] == xgboost_profile["RAY_IMAGE"]
     assert profile["RAY_LOCAL_TAG"] == "rayproject/ray:2.59.0-py312"
