@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import subprocess
 import sys
 import tomllib
@@ -137,7 +138,9 @@ def test_root_metadata_declares_one_distribution_and_all_domain_extras() -> None
     assert set(extras) == {
         "all",
         "boosting",
+        "boosting-cpu",
         "causal-xlearner",
+        "causal-xlearner-cpu",
         "classical",
         "tabular-torch",
     }
@@ -150,10 +153,104 @@ def test_root_metadata_declares_one_distribution_and_all_domain_extras() -> None
     assert all(
         {Requirement(value).name for value in dependencies} <= all_dependencies
         for extra, dependencies in extras.items()
-        if extra != "all"
+        if extra not in {"all", "boosting-cpu", "causal-xlearner-cpu"}
     )
+    for standard, cpu in (
+        ("boosting", "boosting-cpu"),
+        ("causal-xlearner", "causal-xlearner-cpu"),
+    ):
+        standard_dependencies = set(extras[standard])
+        cpu_dependencies = set(extras[cpu])
+        assert standard_dependencies - {"xgboost>=2.1,<4"} == (
+            cpu_dependencies - {"xgboost-cpu>=2.1,<4"}
+        )
+        assert "xgboost>=2.1,<4" in standard_dependencies
+        assert "xgboost-cpu>=2.1,<4" in cpu_dependencies
     assert "torch>=2.5" in extras["all"]
     assert not list((_ROOT / "packages").glob("*/pyproject.toml"))
+
+
+@pytest.mark.parametrize(
+    ("extras", "expected", "unexpected"),
+    [
+        pytest.param(("boosting-cpu",), "xgboost-cpu", "xgboost", id="boosting-cpu"),
+        pytest.param(
+            ("causal-xlearner-cpu",), "xgboost-cpu", "xgboost", id="xlearner-cpu"
+        ),
+        pytest.param(
+            ("boosting-cpu", "causal-xlearner-cpu"),
+            "xgboost-cpu",
+            "xgboost",
+            id="cpu-combined",
+        ),
+        pytest.param(("all",), "xgboost", "xgboost-cpu", id="all-standard"),
+        pytest.param(("boosting",), "xgboost", "xgboost-cpu", id="boosting-standard"),
+        pytest.param(
+            ("causal-xlearner",), "xgboost", "xgboost-cpu", id="xlearner-standard"
+        ),
+    ],
+)
+def test_locked_xgboost_extras_resolve_one_distribution(
+    extras: tuple[str, ...], expected: str, unexpected: str
+) -> None:
+    command = [
+        "uv",
+        "export",
+        "--frozen",
+        "--no-cache",
+        "--group",
+        "dev",
+        "--no-hashes",
+        "--no-annotate",
+        "--no-emit-project",
+    ]
+    for extra in extras:
+        command.extend(("--extra", extra))
+    result = subprocess.run(command, cwd=_ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    names = {
+        Requirement(line).name
+        for line in result.stdout.splitlines()
+        if line and not line.startswith(("#", "-"))
+    }
+    assert expected in names
+    assert unexpected not in names
+    if extras in (("boosting-cpu",), ("causal-xlearner-cpu",)):
+        assert "torch" not in names
+        assert not {name for name in names if name.startswith("nvidia-")}
+
+
+@pytest.mark.parametrize(
+    ("standard", "cpu"),
+    [
+        pytest.param(standard, cpu, id=f"{standard}-{cpu}")
+        for standard, cpu in itertools.product(
+            ("all", "boosting", "causal-xlearner"),
+            ("boosting-cpu", "causal-xlearner-cpu"),
+        )
+    ],
+)
+def test_locked_xgboost_extras_reject_mixed_distributions(
+    standard: str, cpu: str
+) -> None:
+    result = subprocess.run(
+        [
+            "uv",
+            "export",
+            "--frozen",
+            "--no-cache",
+            "--no-dev",
+            "--extra",
+            standard,
+            "--extra",
+            cpu,
+        ],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "incompatible with the declared conflicts" in result.stderr
 
 
 def test_locked_scipy_wheel_is_scoped_to_macos_arm64_python312() -> None:
@@ -228,7 +325,7 @@ def test_ci_and_release_workflows_cover_single_artifact_flow() -> None:
     assert "--expected-exporters 5" in ci
     assert "--expected-validators 1" in ci
     assert "--expected-model-flavors 2" in ci
-    assert "--expected-extras all boosting" in ci
+    assert "--expected-extras all boosting boosting-cpu" in ci
     assert "branches: [master]" in ci
     assert "path: Tributo" not in ci
     assert "TRIBUTO_CORE_REF" not in ci
@@ -240,7 +337,7 @@ def test_ci_and_release_workflows_cover_single_artifact_flow() -> None:
     assert "--default-index https://test.pypi.org/simple" in release
     assert '--no-deps --reinstall-package "${DISTRIBUTION}"' in release
     assert "--expected-exporters 5" in release
-    assert "--expected-extras all boosting" in release
+    assert "--expected-extras all boosting boosting-cpu" in release
     assert "needs: [build, verify-testpypi]" in release
     assert "sha256sum --check SHA256SUMS" in release
     assert release.count("uses: pypa/gh-action-pypi-publish@release/v1") == 2

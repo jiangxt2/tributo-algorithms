@@ -110,7 +110,7 @@ jobs:
             --expected-exporters 5 \
             --expected-validators 1 \
             --expected-model-flavors 2 \
-            --expected-extras all boosting causal-xlearner classical tabular-torch \
+            --expected-extras all boosting boosting-cpu causal-xlearner causal-xlearner-cpu classical tabular-torch \
             --require-scalar-single-column-binding
 
   publish-pypi:
