@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import os
 import subprocess
 import sys
 import tomllib
@@ -246,11 +247,15 @@ def test_locked_xgboost_extras_reject_mixed_distributions(
             cpu,
         ],
         cwd=_ROOT,
+        env={**os.environ, "COLUMNS": "50"},
         capture_output=True,
         text=True,
     )
     assert result.returncode != 0
-    assert "incompatible with the declared conflicts" in result.stderr
+    error = " ".join(result.stderr.split())
+    assert "incompatible with the declared conflicts" in error
+    assert f"tributo-algorithms[{standard}]" in error
+    assert f"tributo-algorithms[{cpu}]" in error
 
 
 def test_locked_scipy_wheel_is_scoped_to_macos_arm64_python312() -> None:
