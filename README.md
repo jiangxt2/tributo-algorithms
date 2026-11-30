@@ -14,8 +14,10 @@ contracts, and algorithm-specific delivery plugins.
 | --- | --- |
 | `classical` | Random Forest, Logistic/Linear Regression, and KMeans |
 | `boosting` | Ray Train XGBoost and LightGBM, ONNX/UBJ export, native flavor |
+| `boosting-cpu` | Boosting dependencies with the CPU-only XGBoost distribution |
 | `tabular-torch` | DNN, nnPU/uPU, PU prior and metric utilities |
 | `causal-xlearner` | Five-stage X-Learner and batch CATE flavor |
+| `causal-xlearner-cpu` | X-Learner dependencies with the CPU-only XGBoost distribution |
 
 Install only the domain dependencies you need:
 
@@ -28,6 +30,30 @@ Use `tributo-algorithms[all]` to install every domain extra. The base
 distribution registers all descriptors, so discovery remains available
 without importing the optional algorithm frameworks. Selecting an algorithm
 requires installing its corresponding extra.
+
+### Choosing an XGBoost distribution
+
+The `boosting`, `causal-xlearner`, and `all` extras select the standard
+`xgboost` distribution. To use the official CPU-only distribution, choose
+`boosting-cpu` or `causal-xlearner-cpu` instead. For example:
+
+```bash
+pip install "tributo-algorithms[boosting-cpu]"
+```
+
+The locked CPU distribution has official Wheels for Linux and Windows on
+x86-64 and ARM64, but not macOS. Select a matching platform and Python version;
+on other platforms use the standard distribution. Do not combine CPU and standard
+extras, or install both XGBoost distributions: they provide the same Python
+module. The uv project rejects conflicting extras; published Python package
+metadata does not enforce that restriction for pip. Worker validation of the
+CPU distribution requires algorithm descriptor integration with a Tributo Core
+release that supports alternative dependencies.
+
+`boosting-cpu` does not require PyTorch. Install `tabular-torch` when testing
+the PyTorch algorithms. For CPU-only Torch testing, use a compatible official
+Torch CPU Wheel or a fixed CPU runtime profile, such as the one documented in
+Tributo's runtime image guide.
 
 ## Core compatibility
 
@@ -61,6 +87,15 @@ uv run ruff check .
 uv run mypy packages
 uv run pytest tests
 uv build --no-sources
+```
+
+To run the XGBoost tests without installing PyTorch on a Linux platform with a
+matching `xgboost-cpu` Wheel, use a separate environment:
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$(mktemp -d)/venv"
+uv sync --locked --extra boosting-cpu --group dev
+uv run --locked --no-sync pytest tests/test_boosting_algorithm.py tests/test_xgboost_training.py tests/test_xgboost_checkpointing.py tests/test_xgboost_validation.py
 ```
 
 Release the aggregate distribution with a single

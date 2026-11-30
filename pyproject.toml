@@ -41,6 +41,13 @@ classifiers = [
   "tributo[model-export]>=1.2",
   "xgboost>=2.1,<4",
 ]
+"boosting-cpu" = [
+  "lightgbm>=4.5,<5",
+  "onnxmltools>=1.13",
+  "scikit-learn>=1.4,<2",
+  "tributo[model-export]>=1.2",
+  "xgboost-cpu>=2.1,<4",
+]
 "causal-xlearner" = [
   "lightgbm>=4.5,<5",
   "numpy>=2,<3",
@@ -49,6 +56,15 @@ classifiers = [
   "onnxruntime>=1.20",
   "tributo[model-export]>=1.2",
   "xgboost>=2.1,<4",
+]
+"causal-xlearner-cpu" = [
+  "lightgbm>=4.5,<5",
+  "numpy>=2,<3",
+  "onnx>=1.16",
+  "onnxmltools>=1.13",
+  "onnxruntime>=1.20",
+  "tributo[model-export]>=1.2",
+  "xgboost-cpu>=2.1,<4",
 ]
 "classical" = [
   "numpy>=2,<3",
@@ -131,6 +147,14 @@ only-include = ["LICENSE", "README.md", "pyproject.toml", "packages", "scripts",
 
 [tool.uv]
 package = true
+conflicts = [
+  [{ extra = "all" }, { extra = "boosting-cpu" }],
+  [{ extra = "all" }, { extra = "causal-xlearner-cpu" }],
+  [{ extra = "boosting" }, { extra = "boosting-cpu" }],
+  [{ extra = "boosting" }, { extra = "causal-xlearner-cpu" }],
+  [{ extra = "causal-xlearner" }, { extra = "boosting-cpu" }],
+  [{ extra = "causal-xlearner" }, { extra = "causal-xlearner-cpu" }],
+]
 
 [tool.uv.sources]
 # The macOS 12 Wheel avoids known dyld issues affecting the macOS 14 build.
