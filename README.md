@@ -68,6 +68,25 @@ Release the aggregate distribution with a single
 publishes the same checksummed files to TestPyPI, verifies the installed
 metadata, then publishes those files to PyPI.
 
+## XGBoost native feature attribution
+
+The native XGBoost flavor supports exact and approximate tree feature
+attribution for its supported raw-output models. Programmatic integrations
+using Tributo's `ShapAdapter` can construct
+`tributo_algorithms_boosting.native.XGBoostExplainabilityRequest`, which extends
+Core's `ExplainabilityRequest` with an `approximate` boolean. It defaults to
+`false`; `true` explicitly selects XGBoost's approximate contributions and
+also requires `allow_approximate=true`. The adapter reports the actual mode in
+the attribution rows' `exactness` field. Allowing approximate results alone
+does not select them.
+
+This request extension is an algorithm-library integration surface. Tributo
+Core's standard request schema and CLI do not yet accept its `approximate`
+field, and the standard batch receipt does not yet report this selection. A
+consumer must integrate the request and receipt before exposing this mode
+through that path. Approximate contributions may differ in value and ranking
+from exact TreeSHAP; both explain the raw model margin.
+
 ## XGBoost validation and early stopping
 
 XGBoost accepts a required `train` binding and an optional `validation` binding
@@ -397,8 +416,8 @@ XLEARNER_ACIC_SPLIT_SEED=7 \
 bash tests/jobs/run_xlearner_single_node_smoke.sh
 ```
 
-The Gate uses Tributo Core 1.2.0, Ray 2.59.0, Python 3.12, and the
-digest-pinned Ray image in `tests/jobs/xlearner-single-node-smoke.env`. It
+The Gate uses Python 3.12 and the Core, Ray, and digest-pinned image versions
+in `tests/jobs/xlearner-single-node-smoke.env`. It
 records the runtime, dataset checksum, Bundle identity, metrics, and logs, then
 removes only its own container and custom image. The result validates a
 single-node path and does not claim online-serving or multi-node support.
