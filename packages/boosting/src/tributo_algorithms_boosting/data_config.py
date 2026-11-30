@@ -9,9 +9,11 @@ official algorithms use this configuration to request the lossless split.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from ray.train import DataConfig
+from tributo.algorithms.api import AlgorithmExecutionError
 
 
 class CompleteCoverageDataConfig(DataConfig):
@@ -53,6 +55,50 @@ class CompleteCoverageDataConfig(DataConfig):
             else:
                 for index in range(world_size):
                     output[index][name] = dataset.iterator()
+        return output
+
+
+class StageRowsDataConfig(DataConfig):
+    """Assign contiguous, lossless row ranges to XGBoost stage workers."""
+
+    def __init__(self, dataset: Any, rows: int, worker_count: int) -> None:
+        super().__init__(datasets_to_split=["train"])
+        if rows < worker_count:
+            raise AlgorithmExecutionError(
+                "XGBoost stage has insufficient rows for every Worker"
+            )
+        if worker_count == 1:
+            self.splits = [dataset]
+        else:
+            boundaries = [
+                rows * index // worker_count for index in range(1, worker_count)
+            ]
+            self.splits = dataset.split_at_indices(boundaries)
+
+    def configure(
+        self,
+        datasets: dict[str, Any],
+        world_size: int,
+        worker_handles: list[Any] | None,
+        worker_node_ids: list[str] | None,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        del worker_handles, worker_node_ids, kwargs
+        if len(self.splits) != world_size:
+            raise AlgorithmExecutionError(
+                "XGBoost stage shard count does not match the Worker count"
+            )
+        if "train" not in datasets:
+            raise AlgorithmExecutionError("XGBoost stage train dataset is missing")
+        output: list[dict[str, Any]] = []
+        for split in self.splits:
+            split = split.copy(split)
+            if split.name is None:
+                split.set_name("train")
+            split.context.execution_options = copy.deepcopy(
+                DataConfig.default_ingest_options()
+            )
+            output.append({"train": split.iterator()})
         return output
 
 

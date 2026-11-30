@@ -222,6 +222,7 @@ def test_ci_and_release_workflows_cover_single_artifact_flow() -> None:
 
     assert 'python-version: ["3.12", "3.13"]' in ci
     assert "uv sync --locked --extra all --group dev" in ci
+    assert "uv run --extra all pytest tests" in ci
     assert "uv build --no-sources" in ci
     assert "--distribution tributo-algorithms" in ci
     assert "--expected-entry-points 10" in ci

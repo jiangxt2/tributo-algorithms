@@ -28,7 +28,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy packages
-      - run: uv run pytest tests
+      - run: uv run --extra all pytest tests
       - run: uv build --no-sources
       - name: Verify the source-free aggregate Wheel
         run: |

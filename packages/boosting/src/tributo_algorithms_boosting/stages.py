@@ -10,7 +10,7 @@ import ray
 from tributo.algorithms.api import AlgorithmExecutionError, WorkerResources
 
 from tributo_algorithms_boosting.algorithm import _EvidenceCollector, _train_loop
-from tributo_algorithms_boosting.data_config import CompleteCoverageDataConfig
+from tributo_algorithms_boosting.data_config import StageRowsDataConfig
 
 
 @dataclass(frozen=True)
@@ -54,23 +54,15 @@ class XGBoostStageRunner:
         from ray.train import RunConfig, ScalingConfig
         from ray.train.xgboost import XGBoostTrainer
 
-        dataset_value = cast(Any, dataset)
+        dataset_value = cast(Any, dataset).materialize()
         rows = int(dataset_value.count())
         if rows < self.worker_count:
             raise AlgorithmExecutionError(
                 f"XGBoost stage {name!r} has insufficient rows for every Worker"
             )
-        try:
-            block_count = dataset_value.num_blocks()
-        except NotImplementedError:
-            dataset_value = dataset_value.materialize()
-            block_count = dataset_value.num_blocks()
-        if block_count < self.worker_count:
-            dataset_value = dataset_value.repartition(
-                self.worker_count,
-                strict=True,
-                shuffle=False,
-            )
+        # Split before Train reserves worker CPUs: splitting inside configure()
+        # can wait forever for a CPU when the workers occupy the whole cluster.
+        dataset_config = StageRowsDataConfig(dataset_value, rows, self.worker_count)
         collector_type = ray.remote(_EvidenceCollector).options(num_cpus=0)
         collector: Any = collector_type.remote()
         stage_digest = hashlib.sha256(
@@ -98,7 +90,7 @@ class XGBoostStageRunner:
                     },
                 ),
                 datasets={"train": dataset_value},
-                dataset_config=CompleteCoverageDataConfig(datasets_to_split=["train"]),
+                dataset_config=dataset_config,
                 run_config=RunConfig(
                     name=f"tributo-xgboost-stage-{name}",
                     storage_path=self.storage_path,
